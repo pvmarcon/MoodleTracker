@@ -142,6 +142,19 @@ CREATE INDEX ix_items_review ON items (review_status);
 CREATE INDEX ix_items_status_stage ON items (status, stage);
 CREATE UNIQUE INDEX uq_items_canonical_hash ON items (content_hash) WHERE duplicate_of_id IS NULL;
 
+CREATE TABLE official_grades (
+	id BIGSERIAL NOT NULL, 
+	course_id INTEGER NOT NULL, 
+	period INTEGER NOT NULL, 
+	value FLOAT NOT NULL, 
+	source VARCHAR(16) DEFAULT 'manual' NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_official_grades_course_period UNIQUE (course_id, period), 
+	CONSTRAINT ck_official_grades_period CHECK (period >= 1), 
+	FOREIGN KEY(course_id) REFERENCES courses (id) ON DELETE CASCADE
+);
+
 CREATE TABLE documents (
 	id BIGSERIAL NOT NULL, 
 	item_id BIGINT NOT NULL, 
@@ -197,4 +210,4 @@ CREATE INDEX ix_chunks_item_id ON chunks (item_id);
 
 ALTER TABLE chunks ALTER COLUMN embedding TYPE vector(768);
 CREATE INDEX IF NOT EXISTS ix_chunks_embedding_hnsw ON chunks USING hnsw (embedding vector_cosine_ops);
-INSERT INTO schema_info (key, value) VALUES ('embedding_dim', '768'), ('schema_version', '2') ON CONFLICT DO NOTHING;
+INSERT INTO schema_info (key, value) VALUES ('embedding_dim', '768'), ('schema_version', '3') ON CONFLICT DO NOTHING;

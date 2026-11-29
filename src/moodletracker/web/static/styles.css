@@ -213,6 +213,9 @@ table.t { width: 100%; border-collapse: collapse; }
 .deadline a.go { font-size: 11px; }
 .note { color: var(--subtle); font-size: 11px; padding: 8px 12px; }
 .feedback { color: var(--muted); font-size: 12px; font-style: italic; }
+input.pin { width: 62px; height: 28px; padding: 0 6px; text-align: center; font-variant-numeric: tabular-nums; }
+input.pin::placeholder { color: var(--subtle); }
+input.pin::-webkit-outer-spin-button, input.pin::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 
 .toast { position: fixed; bottom: 18px; right: 18px; z-index: 60; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px;
   padding: 10px 14px; opacity: 0; transform: translateY(6px); transition: all .2s; pointer-events: none; }
@@ -234,6 +237,7 @@ table.t { width: 100%; border-collapse: collapse; }
   .stats, .stats.five, .funnel { grid-template-columns: repeat(2, 1fr); }
   .funnel a::after { content: none; }
   .hide-sm, .stepper .lbl { display: none; }
+  input.pin { width: 48px; }
   .filters .input { width: 100%; }
   .filters .select { flex: 1 1 45%; }
   .t .title-cell { width: auto; max-width: 120px; }

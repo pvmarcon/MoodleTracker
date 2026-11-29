@@ -269,3 +269,20 @@ class ActivityStatusRow(Base):
     overdue: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     url: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class OfficialGradeRow(Base):
+    """Notas oficiais por período (P1, P2…) — do portal do aluno, lançadas na UI."""
+
+    __tablename__ = "official_grades"
+    __table_args__ = (
+        UniqueConstraint("course_id", "period", name="uq_official_grades_course_period"),
+        CheckConstraint("period >= 1", name="ck_official_grades_period"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), nullable=False)
+    period: Mapped[int] = mapped_column(Integer, nullable=False)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False, server_default="manual")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

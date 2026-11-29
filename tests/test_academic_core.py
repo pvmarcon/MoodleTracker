@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from moodletracker.academic.calc import standing
+from moodletracker.academic.calc import official_standing, standing
 from moodletracker.academic.models import GradeRow, StandingStatus, SubmissionState
 from moodletracker.academic.parsing import parse_assignment_status, parse_number, parse_range, parse_user_grade_report
+from moodletracker.academic.terms import current_term, term_of
 
 from .academic_fixtures import BD_REPORT, assign_page, grade_report, grade_row
 
@@ -135,3 +136,47 @@ def test_parse_assignment_status(kwargs: dict[str, str], state: SubmissionState,
 
 def test_assignment_without_status_table() -> None:
     assert parse_assignment_status("<html><body><p>Descrição</p></body></html>").state is SubmissionState.UNKNOWN
+
+
+# ----------------------------------------------------------------------------- média oficial (P1, P2)
+
+
+def test_official_both_grades() -> None:
+    o = official_standing([9.0, 7.0], passing=7, scale=10, activities=6.8)
+    assert o.final == 8.0 and o.status is StandingStatus.APPROVED and o.needed is None
+    below = official_standing([6.0, 7.0], passing=7, scale=10)
+    assert below.final == 6.5 and below.status is StandingStatus.BELOW
+
+
+def test_official_needs_p2_and_exam_estimate() -> None:
+    o = official_standing([6.0, None], passing=7, scale=10, activities=8.0, activities_weight=0.3)
+    # precisa 14 - 6 = 8 na P2 ; prova ≈ (8 - 0.3*8) / 0.7 = 8.0
+    assert o.needed == 8.0 and o.exam_needed_estimate == 8.0 and o.partial == 6.0
+    assert o.status is StandingStatus.AT_RISK  # média parcial 6 abaixo dos 8 necessários
+    easy = official_standing([9.0, None], passing=7, scale=10, activities=9.0)
+    assert easy.needed == 5.0 and easy.status is StandingStatus.ON_TRACK
+    impossible = official_standing([2.0, None], passing=7, scale=10)
+    assert impossible.needed == 12.0 and impossible.status is StandingStatus.FAILED
+    none = official_standing([None, None], passing=7, scale=10, activities=5.0)
+    assert none.needed == 7.0 and none.status is StandingStatus.NO_GRADES and none.exam_needed_estimate == 7.86
+
+
+def test_hidden_range_and_percentage_columns_fall_back_to_total() -> None:
+    """Professor ocultou Intervalo/Porcentagem: itens com nota mas sem fração → usa o total do curso."""
+    hidden = grade_report(
+        grade_row("Atividade 1", mod=("assign", 1), weight="50,00 %", grade="9,00", rng="", pct=""),
+        grade_row("Atividade 2", mod=("assign", 2), weight="50,00 %", grade="10,00", rng="", pct=""),
+        grade_row("Total do curso", grade="9,80", rng=""),
+    )
+    s = standing(parse_user_grade_report(hidden), passing=7, scale=10)
+    assert s.status is not StandingStatus.NO_GRADES and s.current == 9.8
+    on_100 = grade_report(
+        grade_row("A", mod=("assign", 1), grade="92,00", rng=""), grade_row("Total do curso", grade="92,00", rng="")
+    )
+    assert standing(parse_user_grade_report(on_100), passing=7, scale=10).current == 9.2
+
+
+def test_terms() -> None:
+    assert term_of("BANCO DE DADOS 02C-2026/2") == "2026/2"
+    assert term_of("Coordenação de Curso - ADS") is None
+    assert current_term(["X 01C-2026/1", "Y 02C-2026/2", "Estágio"]) == "2026/2"

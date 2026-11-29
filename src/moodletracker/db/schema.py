@@ -13,7 +13,7 @@ from sqlalchemy.schema import CreateIndex, CreateTable
 from moodletracker.db.tables import Base, SchemaInfo
 from moodletracker.errors import ConfigurationError
 
-SCHEMA_VERSION = "2"  # 2: tabelas do painel acadêmico (grade_items, deadlines, activity_status)
+SCHEMA_VERSION = "3"  # 2: painel acadêmico (grade_items, deadlines, activity_status) · 3: official_grades
 HNSW_INDEX = "ix_chunks_embedding_hnsw"
 
 

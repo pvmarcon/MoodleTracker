@@ -61,6 +61,22 @@ def test_academic_sync_end_to_end(tmp_path: Path, clean_db: str, make_settings) 
             assert detail["activities"][0]["state"] == "not_submitted"
             assert http.get("/api/academic/courses/99999").status_code == 404
 
+            # Notas oficiais do portal: P1 lançada → quanto falta na P2 (média 6 nesta config) + estimativa de prova.
+            put = http.put(f"/api/academic/courses/{bd}/official", json={"period": 1, "value": 5.0})
+            assert put.status_code == 200
+            official = put.json()["official"]
+            assert official["periods"] == [5.0, None] and official["needed"] == 7.0 and official["status"] == "em_risco"
+            assert official["exam_needed_estimate"] is not None
+            final = http.put(f"/api/academic/courses/{bd}/official", json={"period": 2, "value": 8.0}).json()[
+                "official"
+            ]
+            assert final["final"] == 6.5 and final["status"] == "aprovado"
+            assert http.put(f"/api/academic/courses/{bd}/official", json={"period": 3, "value": 5}).status_code == 422
+            assert http.put(f"/api/academic/courses/{bd}/official", json={"period": 1, "value": 11}).status_code == 422
+            removed = http.put(f"/api/academic/courses/{bd}/official", json={"period": 2, "value": None}).json()
+            assert removed["official"]["periods"] == [5.0, None]
+            assert any(e["kind"] == "official_grade" for e in http.get("/api/events?limit=10").json())
+
         # Professor lança a Prova 2 e o aluno entrega a Lista 1 (some da linha do tempo).
         site.prova2_grade = "7,00"
         site.lista1_submitted = True
@@ -86,5 +102,24 @@ def test_academic_disabled_for_local_folder(clean_db: str, inbox: Path, make_set
     try:
         report = container.pipeline().run(RunTrigger.CLI)
         assert report.academic is None and "academic" not in report.as_stats()
+    finally:
+        container.close()
+
+
+def test_term_filter(clean_db: str, make_settings) -> None:  # type: ignore[no-untyped-def]
+    settings = make_settings(database_url=clean_db)
+    container = build_container(settings)
+    try:
+        old = container.repo.ensure_course("ENGENHARIA DE SOFTWARE 01C-2026/1")
+        new = container.repo.ensure_course("BANCO DE DADOS 02C-2026/2")
+        container.academic.set_official_grade(old, 1, 4.0)
+        container.academic.set_official_grade(new, 1, 9.0)
+        with TestClient(create_app(settings, container=container, start_scheduler=False)) as http:
+            current = http.get("/api/academic").json()
+            assert current["terms"] == ["2026/2", "2026/1"] and current["term"] == "2026/2"
+            assert [c["name"] for c in current["courses"]] == ["BANCO DE DADOS 02C-2026/2"]
+            everything = http.get("/api/academic?term=all").json()
+            assert len(everything["courses"]) == 2 and everything["term"] is None
+            assert http.get("/api/academic?term=2026/1").json()["summary"]["at_risk"] == 1
     finally:
         container.close()

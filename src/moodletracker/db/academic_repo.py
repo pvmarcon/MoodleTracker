@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from moodletracker.academic.models import AssignmentStatus, DeadlineEvent, GradeRow
-from moodletracker.db.tables import ActivityStatusRow, Course, DeadlineRow, GradeItemRow
+from moodletracker.db.tables import ActivityStatusRow, Course, DeadlineRow, GradeItemRow, OfficialGradeRow
 
 
 class GradeChange(BaseModel):
@@ -198,3 +198,26 @@ class AcademicRepository:
             stmt = stmt.where(ActivityStatusRow.course_id == course_id)
         with self._sessions() as s:
             return [ActivityStatusRecord.model_validate(r) for r in s.scalars(stmt)]
+
+    # ------------------------------------------------------------------ notas oficiais
+
+    def official_grades(self) -> dict[int, dict[int, float]]:
+        with self._sessions() as s:
+            out: dict[int, dict[int, float]] = {}
+            for r in s.scalars(select(OfficialGradeRow)):
+                out.setdefault(r.course_id, {})[r.period] = r.value
+            return out
+
+    def set_official_grade(self, course_id: int, period: int, value: float | None, source: str = "manual") -> None:
+        """``None`` remove a nota do período."""
+        with self._sessions.begin() as s:
+            if value is None:
+                s.execute(
+                    delete(OfficialGradeRow).where(
+                        OfficialGradeRow.course_id == course_id, OfficialGradeRow.period == period
+                    )
+                )
+                return
+            values = {"course_id": course_id, "period": period, "value": value, "source": source, "updated_at": _now()}
+            stmt = pg_insert(OfficialGradeRow).values(**values)
+            s.execute(stmt.on_conflict_do_update(constraint="uq_official_grades_course_period", set_=values))

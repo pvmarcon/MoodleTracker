@@ -134,7 +134,8 @@ def moodle_grades() -> None:
     """Sincroniza notas, prazos e status de envio (sem baixar materiais) e mostra o resumo."""
     from datetime import UTC, datetime
 
-    from moodletracker.academic.calc import standing
+    from moodletracker.academic.calc import official_standing, standing
+    from moodletracker.academic.terms import current_term, term_of
     from moodletracker.collectors.base import build_collector
     from moodletracker.container import build_container
 
@@ -148,20 +149,31 @@ def moodle_grades() -> None:
         stats = sync.sync()
         typer.secho(f"✓ Sincronizado: {stats}", fg=typer.colors.GREEN)
         names = {co.id: co.name for co, _ in c.repo.list_courses()}
-        typer.echo(f"\nMédia para aprovação: {s.passing_grade:g}/{s.grade_scale:g}")
-        for cid, rows in sorted(c.academic.grades().items(), key=lambda kv: names.get(kv[0], "")):
-            st = standing(rows, passing=s.passing_grade, scale=s.grade_scale)
-            graded = sum(1 for r in rows if not r.is_total and r.graded)
-            total = sum(1 for r in rows if not r.is_total)
-            extra = (
-                f" · precisa {st.needed_average:g} no restante"
-                if st.needed_average and st.status.value != "aprovado"
-                else ""
+        grades, official = c.academic.grades(), c.academic.official_grades()
+        current = current_term(list(names.values()))
+        n = s.official_periods
+        typer.echo(f"\nMédia final = média de P1..P{n} ≥ {s.passing_grade:g} · semestre atual: {current or '?'}")
+        for cid in sorted(set(grades) | set(official), key=lambda i: names.get(i, "")):
+            name = names.get(cid, str(cid))
+            if current and term_of(name) not in (current, None):
+                continue
+            moodle = standing(grades.get(cid, []), passing=s.passing_grade, scale=s.grade_scale)
+            periods = [official.get(cid, {}).get(p) for p in range(1, n + 1)]
+            o = official_standing(
+                periods,
+                passing=s.passing_grade,
+                scale=s.grade_scale,
+                activities=moodle.partial_average,
+                activities_weight=s.activities_weight,
             )
-            current = f"{st.current:g}" if st.current is not None else "—"
-            typer.echo(
-                f"  {names.get(cid, cid)}: {st.status.value:<12} atual {current}  ({graded}/{total} avaliados){extra}"
-            )
+            ps = "  ".join(f"P{i + 1}={v:g}" if v is not None else f"P{i + 1}=—" for i, v in enumerate(periods))
+            need = ""
+            if o.final is None and o.needed is not None and o.status.value != "aprovado":
+                need = f" · precisa {o.needed:g}" + (
+                    f" (≈{o.exam_needed_estimate:g} na prova)" if o.exam_needed_estimate else ""
+                )
+            act = f"{moodle.partial_average:g}" if moodle.partial_average is not None else "—"
+            typer.echo(f"  {name}: {o.status.value:<15} {ps}{need} · atividades Moodle {act}")
         now = datetime.now(UTC)
         pending = c.academic.deadlines()
         typer.echo(f"\nPendências: {len(pending)}")

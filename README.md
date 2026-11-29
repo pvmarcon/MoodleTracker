@@ -62,8 +62,13 @@ No modo Moodle, cada execução também sincroniza:
 - as **pendências** da linha do tempo: prazos, atrasadas e concluídas;
 - o **status de envio** das tarefas: não enviado, rascunho, enviado ou avaliado.
 
-A aba **Acadêmico** mostra, por disciplina, a nota já garantida, a média parcial e **quanto falta tirar no restante** para
-atingir `MT_PASSING_GRADE` (padrão 6/10). "Nota lançada", "nova entrega" e "pendência concluída" aparecem no feed.
+A aba **Acadêmico** mostra as disciplinas do semestre atual (o semestre é lido do nome, por exemplo `02C-2026/2`). Por disciplina:
+- **Notas oficiais** P1 e P2, digitadas nos campos da tabela a partir do portal do aluno. Média final = (P1 + P2) / 2 ≥ `MT_PASSING_GRADE` (padrão 7).
+- **Quanto falta na próxima nota** (por exemplo, "7,5 na P2"), mais uma **estimativa da nota de prova** que considera suas atividades do Moodle
+  (supõe que cada nota = 70% prova + 30% atividades, ajustável em `MT_ACTIVITIES_WEIGHT`).
+- **Atividades do Moodle** como indicador de desempenho, com notas, pesos, feedback e status de envio no detalhe.
+
+"Nota lançada", "nova entrega" e "pendência concluída" aparecem no feed.
 
 ```bash
 moodletracker moodle grades   # sincroniza só notas/prazos e imprime o resumo no terminal

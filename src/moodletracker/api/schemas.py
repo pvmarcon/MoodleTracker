@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from moodletracker.academic.models import CourseStanding, GradeRow
+from moodletracker.academic.models import CourseStanding, GradeRow, OfficialStanding
 from moodletracker.db.academic_repo import ActivityStatusRecord, DeadlineRecord
 from moodletracker.db.records import DocumentRecord, EventRecord, ItemRecord, RunRecord
 from moodletracker.domain.models import ItemStatus, ItemType, PipelineStage, ReviewStatus
@@ -125,7 +125,9 @@ class StatsOut(BaseModel):
 class AcademicCourseOut(BaseModel):
     course_id: int
     name: str
-    standing: CourseStanding
+    term: str | None = Field(description="Semestre letivo deduzido do nome (ex.: 2026/2)")
+    official: OfficialStanding
+    standing: CourseStanding = Field(description="Atividades do Moodle (indicador de desempenho)")
     pending: int
     overdue: int
     next_due: datetime | None
@@ -144,6 +146,11 @@ class AcademicSummary(BaseModel):
 class AcademicOverview(BaseModel):
     passing_grade: float
     grade_scale: float
+    official_periods: int
+    activities_weight: float
+    terms: list[str]
+    current_term: str | None
+    term: str | None = Field(description="Semestre exibido (None = todos)")
     summary: AcademicSummary
     courses: list[AcademicCourseOut]
     deadlines: list[DeadlineRecord]
@@ -155,3 +162,8 @@ class AcademicCourseDetail(BaseModel):
     grades: list[GradeRow]
     activities: list[ActivityStatusRecord]
     deadlines: list[DeadlineRecord]
+
+
+class OfficialGradeIn(BaseModel):
+    period: int = Field(ge=1, le=6)
+    value: float | None = Field(default=None, ge=0, description="None remove a nota")

@@ -73,6 +73,7 @@ class StandingStatus(StrEnum):
     ON_TRACK = "em_andamento"
     AT_RISK = "em_risco"  # média parcial abaixo da necessária
     FAILED = "reprovado"  # impossível atingir a média
+    BELOW = "abaixo_da_media"  # todas as notas lançadas e média final abaixo do mínimo
     NO_GRADES = "sem_notas"
 
 
@@ -84,3 +85,17 @@ class CourseStanding(BaseModel):
     moodle_total: str | None = None
     status: StandingStatus = StandingStatus.NO_GRADES
     weighted: bool = Field(default=False, description="Projeção baseada em pesos (senão, só o total do Moodle)")
+
+
+class OfficialStanding(BaseModel):
+    """Média oficial: média das notas de período (ex.: (P1 + P2) / 2), lançadas a partir do portal do aluno."""
+
+    periods: list[float | None] = Field(description="Notas oficiais por período (P1, P2…); None = ainda não lançada")
+    final: float | None = Field(default=None, description="Média final (todas as notas lançadas)")
+    partial: float | None = Field(default=None, description="Média das notas já lançadas")
+    needed: float | None = Field(default=None, description="Média necessária nas notas que faltam")
+    activities: float | None = Field(default=None, description="Desempenho nas atividades do Moodle (0–escala)")
+    exam_needed_estimate: float | None = Field(
+        default=None, description="Estimativa da nota de PROVA necessária, assumindo nota = prova·(1-w) + atividades·w"
+    )
+    status: StandingStatus = StandingStatus.NO_GRADES

@@ -7,7 +7,7 @@ const STATUS = { queued: ["Na fila", "gray"], processing: ["Processando", "blue 
 const REVIEW = { unreviewed: ["Não revisado", ""], approved: ["Aprovado", "green"], needs_changes: ["Ajustes", "yellow"] };
 const POLL_MS = 5000;
 
-const state = { courses: [], stats: null, health: null, lastEventId: 0, drawerItem: null, drawerSig: null, timer: null };
+const state = { courses: [], stats: null, health: null, lastEventId: 0, drawerItem: null, drawerSig: null, timer: null, academicTerm: null };
 const $ = (sel, el = document) => el.querySelector(sel);
 
 // ------------------------------------------------------------------ utils
@@ -298,14 +298,12 @@ async function renderRuns() {
 // ------------------------------------------------------------------ acadêmico
 const STANDING = {
   aprovado: ["Aprovado", "green"], em_andamento: ["Em andamento", "blue"], em_risco: ["Em risco", "yellow"],
-  reprovado: ["Sem chance", "red"], sem_notas: ["Sem notas", "gray"],
+  reprovado: ["Sem chance", "red"], abaixo_da_media: ["Abaixo da média", "red"], sem_notas: ["Sem notas", "gray"],
 };
 const SUBMISSION = {
   graded: ["Avaliado", "green"], submitted: ["Enviado", "blue"], draft: ["Rascunho", "yellow"],
   not_submitted: ["Não enviado", "red"], unknown: ["—", "gray"],
 };
-/** "reprovado" com tudo avaliado = abaixo da média (pode haver recuperação); com itens restantes = impossível. */
-const standingLabel = (st) => (st.status === "reprovado" && (st.graded_weight ?? 0) >= 0.999 ? ["Abaixo da média", "red"] : STANDING[st.status] || [st.status, ""]);
 const fmtN = (n, d = 1) => (n == null ? "—" : Number(n).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: 2 }));
 const pct = (f) => (f == null ? "—" : `${Math.round(f * 100)}%`);
 
@@ -338,41 +336,59 @@ function deadlineRow(d) {
   </div>`;
 }
 
+function neededCell(o, a) {
+  if (o.final != null) return '<span class="muted">—</span>';
+  if (o.needed == null) return '<span class="muted">—</span>';
+  if (o.status === "aprovado") return '<span class="muted">garantido</span>';
+  const missing = o.periods.map((p, i) => (p == null ? `P${i + 1}` : null)).filter(Boolean);
+  const target = missing.length === 1 ? `na ${missing[0]}` : "em cada";
+  const color = o.status === "reprovado" ? "var(--red)" : o.status === "em_risco" ? "var(--yellow)" : "inherit";
+  const exam = o.exam_needed_estimate != null ? `<div class="muted" style="font-size:11px" title="Estimativa supondo nota = ${Math.round((1 - a.activities_weight) * 100)}% prova + ${Math.round(a.activities_weight * 100)}% atividades do Moodle">≈ ${fmtN(o.exam_needed_estimate)} na prova</div>` : "";
+  return `<span class="num" style="color:${color}">${fmtN(o.needed)} ${target}</span>${exam}`;
+}
+
+function periodInputs(c, a) {
+  return c.official.periods.map((v, i) => `<td><input class="pin input" type="text" inputmode="decimal" autocomplete="off" maxlength="5"
+    value="${v == null ? "" : String(v).replace(".", ",")}" placeholder="P${i + 1}" data-course-id="${c.course_id}" data-period="${i + 1}" aria-label="P${i + 1} de ${esc(c.name)}" /></td>`).join("");
+}
+
 async function renderAcademic() {
   await refreshShared();
-  const a = await api("/api/academic");
+  const term = state.academicTerm ?? "";
+  const a = await api(`/api/academic${term ? `?term=${encodeURIComponent(term)}` : ""}`);
   const s = a.summary;
   const cards = [
     ["Pendências", s.pending, "na linha do tempo do Moodle", "blue"],
     ["Atrasadas", s.overdue, "prazo já passou", s.overdue ? "red" : ""],
     ["Próximos 7 dias", s.due_7d, "entregas a vencer", s.due_7d ? "yellow" : ""],
-    ["Média geral", s.average == null ? "—" : fmtN(s.average), `parcial · aprovação ${fmtN(a.passing_grade, 0)}/${fmtN(a.grade_scale, 0)}`, "green"],
+    ["Média geral", s.average == null ? "—" : fmtN(s.average), `notas oficiais lançadas · mínimo ${fmtN(a.passing_grade, 0)}`, "green"],
     ["Em risco", s.at_risk, "disciplinas", s.at_risk ? "red" : ""],
   ];
+  const chips = [...a.terms.map((t) => [t, t === a.current_term ? `${t} (atual)` : t]), ["all", "Todos"]]
+    .map(([v, l]) => `<button class="btn ${((a.term ?? "all") === v) ? "btn-primary" : ""}" data-term="${esc(v)}" style="height:26px">${esc(l)}</button>`).join("");
+  const heads = Array.from({ length: a.official_periods }, (_, i) => `<th>P${i + 1}</th>`).join("");
   const rows = a.courses.map((c) => {
-    const st = c.standing;
-    const label = standingLabel(st);
-    const needed = st.status === "aprovado" ? '<span class="muted">garantido</span>'
-      : st.needed_average == null ? '<span class="muted">—</span>'
-      : `<span class="num" style="color:${st.status === "reprovado" ? "var(--red)" : st.status === "em_risco" ? "var(--yellow)" : "inherit"}">${fmtN(st.needed_average)}</span>`;
+    const o = c.official;
+    const label = o.status === "abaixo_da_media" ? ["Abaixo da média", "red"] : STANDING[o.status] || [o.status, ""];
     return `<tr class="row" data-course="${c.course_id}">
-      <td class="title-cell"><div class="t1">${esc(c.name)}</div><div class="t2">${c.graded_items}/${c.total_items} itens avaliados${st.moodle_total ? ` · total Moodle ${esc(st.moodle_total)}` : ""}</div></td>
-      <td>${gradeBar(st.current, a.grade_scale, a.passing_grade)}</td>
-      <td class="num hide-sm">${pct(st.graded_weight)}</td>
-      <td class="num hide-sm">${fmtN(st.partial_average)}</td>
-      <td>${needed}</td>
+      <td class="title-cell"><div class="t1">${esc(c.name)}</div><div class="t2">${c.graded_items}/${c.total_items} atividades com nota no Moodle</div></td>
+      ${periodInputs(c, a)}
+      <td class="num"><b>${o.final != null ? fmtN(o.final) : o.partial != null ? `<span class="muted">${fmtN(o.partial)}</span>` : "—"}</b></td>
+      <td>${neededCell(o, a)}</td>
       <td>${badge(label)}</td>
+      <td class="hide-sm">${gradeBar(c.standing.partial_average, a.grade_scale, a.passing_grade)}</td>
       <td class="num">${c.pending ? `${c.pending}${c.overdue ? ` <span style="color:var(--red)">(${c.overdue}!)</span>` : ""}` : '<span class="muted">0</span>'}</td>
     </tr>`;
   }).join("");
   $("#view").innerHTML = `
-    <div class="stats five">${cards.map(([k, v, sub, c]) => `<div class="stat ${c}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${esc(sub)}</div></div>`).join("")}</div>
+    <div class="stats five">${cards.map(([k, v, sub, cl]) => `<div class="stat ${cl}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${esc(sub)}</div></div>`).join("")}</div>
     <div class="grid-2">
       <section class="panel">
-        <div class="panel-head"><span class="title">Disciplinas</span><span class="meta">nota atual = pontos já garantidos</span></div>
-        ${a.courses.length ? `<table class="t"><thead><tr><th>Disciplina</th><th>Nota atual</th><th class="hide-sm">Avaliado</th><th class="hide-sm">Média parcial</th><th>Precisa no restante</th><th>Situação</th><th>Pend.</th></tr></thead><tbody>${rows}</tbody></table>`
-          : '<div class="empty">Sem dados acadêmicos ainda. Eles são sincronizados a cada execução do pipeline no modo Moodle (ou rode <span class="mono">moodletracker moodle grades</span>).</div>'}
-        <div class="note">"Precisa no restante" = média mínima nas avaliações ainda sem nota para atingir ${fmtN(a.passing_grade, 0)}. Calculado pelos pesos do relatório de notas do Moodle.</div>
+        <div class="panel-head"><span class="title">Disciplinas</span><span class="meta" style="display:flex;gap:6px;flex-wrap:wrap">${chips}</span></div>
+        ${a.courses.length ? `<table class="t"><thead><tr><th>Disciplina</th>${heads}<th>Média</th><th>Precisa</th><th>Situação</th><th class="hide-sm">Atividades (Moodle)</th><th>Pend.</th></tr></thead><tbody>${rows}</tbody></table>`
+          : '<div class="empty">Sem dados acadêmicos para este semestre.</div>'}
+        <div class="note">Média final = (${Array.from({ length: a.official_periods }, (_, i) => `P${i + 1}`).join(" + ")}) / ${a.official_periods} ≥ ${fmtN(a.passing_grade, 0)}. Digite as notas do portal do aluno nos campos P1/P2 (salva ao sair do campo).
+          "≈ na prova" estima a nota de prova supondo ${Math.round((1 - a.activities_weight) * 100)}% prova + ${Math.round(a.activities_weight * 100)}% atividades do Moodle (MT_ACTIVITIES_WEIGHT).</div>
       </section>
       <section class="panel">
         <div class="panel-head"><span class="title">Próximas entregas</span><span class="meta">${a.deadlines.length}</span></div>
@@ -381,6 +397,19 @@ async function renderAcademic() {
         </div>
       </section>
     </div>`;
+}
+
+async function saveOfficial(input) {
+  const raw = input.value.trim().replace(",", ".");
+  const value = raw === "" ? null : Number(raw);
+  if (value != null && (Number.isNaN(value) || value < 0)) { toast("Nota inválida — use números como 8,5"); input.focus(); return; }
+  try {
+    await api(`/api/academic/courses/${input.dataset.courseId}/official`, { method: "PUT", body: JSON.stringify({ period: Number(input.dataset.period), value }) });
+    toast(value == null ? `P${input.dataset.period} removida` : `P${input.dataset.period} salva`);
+    await render();
+  } catch (err) {
+    toast(`Erro: ${err.message}`);
+  }
 }
 
 async function openCourseDrawer(courseId) {
@@ -393,14 +422,17 @@ async function openCourseDrawer(courseId) {
   $("#drawer-body").innerHTML = `
     <div class="d-head">
       <div style="flex:1;min-width:0"><h3 id="drawer-title">${esc(c.name)}</h3>
-        <div style="display:flex;gap:6px;margin-top:8px">${badge(standingLabel(st))}${c.pending ? badge([`${c.pending} pendência(s)`, c.overdue ? "red" : "yellow"]) : ""}</div></div>
+        <div style="display:flex;gap:6px;margin-top:8px">${badge(c.official.status === "abaixo_da_media" ? ["Abaixo da média", "red"] : STANDING[c.official.status] || [c.official.status, ""])}${c.pending ? badge([`${c.pending} pendência(s)`, c.overdue ? "red" : "yellow"]) : ""}</div></div>
       <button class="btn btn-ghost" data-close aria-label="Fechar">✕</button>
     </div>
-    <div class="d-sec"><dl class="kv">
-      <dt>Nota atual (garantida)</dt><dd class="num">${fmtN(st.current)}</dd>
-      <dt>Média parcial</dt><dd class="num">${fmtN(st.partial_average)} <span class="muted">nas avaliações corrigidas</span></dd>
-      <dt>Peso já avaliado</dt><dd class="num">${pct(st.graded_weight)}</dd>
-      <dt>Precisa no restante</dt><dd class="num">${st.status === "aprovado" ? "aprovação garantida" : fmtN(st.needed_average)}</dd>
+    <div class="d-sec"><h2 class="section">Notas oficiais (portal do aluno)</h2><dl class="kv">
+      ${c.official.periods.map((v, i) => `<dt>P${i + 1}</dt><dd class="num">${v == null ? '<span class="muted">não lançada</span>' : fmtN(v)}</dd>`).join("")}
+      <dt>Média</dt><dd class="num">${c.official.final != null ? `<b>${fmtN(c.official.final)}</b> (final)` : c.official.partial != null ? `${fmtN(c.official.partial)} (parcial)` : "—"}</dd>
+      ${c.official.needed != null && c.official.final == null ? `<dt>Precisa</dt><dd class="num">${fmtN(c.official.needed)} nas notas que faltam${c.official.exam_needed_estimate != null ? ` · ≈ ${fmtN(c.official.exam_needed_estimate)} na prova` : ""}</dd>` : ""}
+    </dl></div>
+    <div class="d-sec"><h2 class="section">Atividades no Moodle</h2><dl class="kv">
+      <dt>Desempenho</dt><dd class="num">${fmtN(st.partial_average)} <span class="muted">média nas atividades corrigidas</span></dd>
+      <dt>Corrigidas</dt><dd class="num">${c.graded_items}/${c.total_items}${st.weighted ? ` · ${pct(st.graded_weight)} do peso` : ""}</dd>
       ${total ? `<dt>Total no Moodle</dt><dd class="num">${esc(total.grade_text || "—")}</dd>` : ""}
     </dl></div>
     <div class="d-sec"><h2 class="section">Notas (${grades.filter((g) => g.grade_text).length}/${grades.length})</h2>
@@ -493,6 +525,9 @@ function closeDrawer() {
 // ------------------------------------------------------------------ events
 document.addEventListener("click", async (e) => {
   if (e.target.closest("[data-external]")) return; // links para o Moodle abrem normalmente
+  if (e.target.closest("input.pin")) return; // edição de nota não abre o painel
+  const termBtn = e.target.closest("[data-term]");
+  if (termBtn) { state.academicTerm = termBtn.dataset.term; render(); return; }
   const course = e.target.closest("[data-course]");
   if (course && !e.target.closest("[data-close]")) { openCourseDrawer(Number(course.dataset.course)).catch((err) => toast(`Erro: ${err.message}`)); return; }
   const t = e.target.closest("[data-item],[data-close],[data-doc],[data-review],[data-open],#reprocess,#run-now");
@@ -522,6 +557,8 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 window.addEventListener("hashchange", render);
+document.addEventListener("change", (e) => { if (e.target.matches("input.pin")) saveOfficial(e.target); });
+document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input.pin")) e.target.blur(); });
 
 function schedulePoll() {
   clearTimeout(state.timer);

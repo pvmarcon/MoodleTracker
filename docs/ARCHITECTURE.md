@@ -254,16 +254,23 @@ e nunca derruba a coleta de materiais.
 | Pendências com prazo | `core_calendar_get_action_events_by_timesort` (AJAX com sesskey ou WS) | `deadlines` |
 | Status de envio/avaliação | tabela "Status do envio" das páginas de tarefa **já baixadas** (sem requisição extra) | `activity_status` |
 
-- **Projeção** (`academic/calc.py`): em gradebooks "planos", os pontos garantidos são Σ peso·desempenho e
+- **Média oficial** (`official_standing`): média simples das notas de período (P1, P2…), que vêm do portal do aluno e são
+  digitadas na UI (`PUT /api/academic/courses/{id}/official`, tabela `official_grades`). A média necessária nas notas que faltam é
+  arredondada para cima. A estimativa da nota de **prova** usa o desempenho nas atividades do Moodle, supondo
+  `período = prova·(1−w) + atividades·w` (w = `MT_ACTIVITIES_WEIGHT`, padrão 0,3, um meio-termo entre professores).
+  O semestre é deduzido do nome da disciplina (`academic/terms.py`), e a UI mostra o atual por padrão.
+- **Indicador do Moodle** (`academic/calc.py`): em gradebooks "planos", os pontos garantidos são Σ peso·desempenho e
   `precisa = (média_mínima − garantido) / peso_restante`, arredondado para cima. Situações: aprovado, em andamento,
   em risco (média parcial abaixo da necessária), reprovado (impossível ou abaixo da média com tudo avaliado) e sem notas.
-  Sem pesos visíveis, o cálculo usa o total do próprio Moodle.
+  Sem pesos utilizáveis (colunas "Intervalo"/"Porcentagem" ocultas pelo professor), o cálculo usa o total do próprio Moodle,
+  deduzindo a escala (≤10 → 0–10, senão 0–100).
 - **Eventos**: `grade_posted`, `deadline_new`, `deadline_done` e `assignment_graded` vão para o feed e o `NotifierHub` (gancho do Discord).
   A primeira sincronização é silenciosa e gera um único evento-resumo.
 - **API**: `GET /api/academic` (resumo, disciplinas e prazos) e `GET /api/academic/courses/{id}` (notas, tarefas e prazos).
 - **Revalidação** (modo web): itens sem data de modificação são revisitados após `MT_MOODLE_PAGE_REFRESH_MINUTES`,
   com GET condicional para arquivos.
-- `run`, `serve` e `worker` aplicam o schema automaticamente (`ensure_schema`). Versão atual: 2.
+- `run`, `serve` e `worker` aplicam o schema automaticamente (`ensure_schema`). Versão atual: 3.
+- **Próximo passo**: coletar P1/P2 automaticamente do portal do aluno (novo adapter, mesmo padrão do modo web).
 
 ## 12. Discord (fase 4) 🗺️
 

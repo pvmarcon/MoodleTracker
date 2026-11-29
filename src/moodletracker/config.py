@@ -96,7 +96,14 @@ class Settings(BaseSettings):
 
     # --- Painel acadêmico (notas, média, prazos) ---------------------------------
     academic_enabled: bool = True
-    passing_grade: float = Field(default=6.0, gt=0, description="Média mínima para aprovação (na escala abaixo)")
+    passing_grade: float = Field(default=7.0, gt=0, description="Média final mínima para aprovação (na escala abaixo)")
+    official_periods: int = Field(default=2, ge=1, le=6, description="Notas oficiais por disciplina (P1, P2…)")
+    activities_weight: float = Field(
+        default=0.3,
+        ge=0,
+        lt=1,
+        description="Peso presumido das atividades do Moodle em cada nota de período (estimativa)",
+    )
     grade_scale: float = Field(default=10.0, gt=0, description="Escala da média (ex.: 10 ou 100)")
     deadlines_days_back: int = Field(default=14, ge=0, le=365)
     deadlines_days_ahead: int = Field(default=180, ge=1, le=730)
