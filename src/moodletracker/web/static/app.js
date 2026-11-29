@@ -10,6 +10,34 @@ const POLL_MS = 5000;
 const state = { courses: [], stats: null, health: null, lastEventId: 0, drawerItem: null, drawerSig: null, timer: null, academicTerm: null };
 const $ = (sel, el = document) => el.querySelector(sel);
 
+/* Ícones de traço fino (estilo Lucide/Linear), inline para não depender de rede. */
+const ICONS = {
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>',
+  cap: '<path d="M22 9 12 4 2 9l10 5 10-5Z"/><path d="M6 11v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/>',
+  file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/>',
+  activity: '<path d="M22 12h-4l-3 8-6-16-3 8H2"/>',
+  play: '<path d="m7 4 13 8-13 8Z"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  star: '<path d="m12 3 2.8 5.8 6.2.9-4.5 4.4 1 6.2L12 17.4 6.5 20.3l1-6.2L3 9.7l6.2-.9Z"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.5"/>',
+  plus: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.9-3M4 13a8 8 0 0 0 14.9 3"/><path d="M5 3v5h5M19 21v-5h-5"/>',
+  copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5"/>',
+  ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+};
+const ic = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+const hydrateIcons = (root = document) => root.querySelectorAll("[data-icon]").forEach((el) => { el.innerHTML = ic(el.dataset.icon); el.removeAttribute("data-icon"); });
+const COURSE_COLORS = ["#6e7bf2", "#3fbf7f", "#e5b53f", "#ef5a5a", "#a77bf3", "#4f8ef7", "#f08a4b", "#2bb5b0", "#d16ba5", "#9aa0a6"];
+const courseColor = (id) => COURSE_COLORS[Math.abs(Number(id) || 0) % COURSE_COLORS.length];
+const shortCourse = (name) => String(name || "").replace(/\s+\d{2}C-\d{4}\/\d\s*$/, "").trim();
+const pageHead = (title, sub, actions = "") =>
+  `<div class="pagehead"><div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ""}</div>${actions ? `<div class="actions">${actions}</div>` : ""}</div>`;
+
 // ------------------------------------------------------------------ utils
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtBytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
@@ -124,7 +152,7 @@ function go(view, params) {
 
 async function render() {
   const { view, params } = route();
-  document.querySelectorAll(".tabs a").forEach((a) => a.classList.toggle("active", a.dataset.view === view));
+  document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === view));
   try {
     if (view === "items") await renderItems(params);
     else if (view === "runs") await renderRuns();
@@ -145,30 +173,36 @@ async function refreshShared() {
   h.className = `health ${health.status === "ok" ? "ok" : "bad"}`;
   const sch = health.scheduler || {};
   const next = sch.next_run_at ? ` · próxima em ${Math.max(0, Math.round((new Date(sch.next_run_at) - Date.now()) / 1000))}s` : "";
-  $(".label", h).textContent = health.status === "ok" ? `DB ok · ${sch.mode}${next}` : "Banco indisponível";
+  $(".label", h).textContent = health.status === "ok" ? `Conectado · ${sch.mode === "scheduler" ? "agendado" : "sob demanda"}${next}` : "Banco indisponível";
   h.title = health.error || `pgvector ${health.database?.pgvector} · coletor ${health.collector} · embeddings ${health.embeddings}`;
+  try {
+    state.academic = await api("/api/academic");
+    renderSidebar(state.academic);
+  } catch {
+    state.academic = null;
+  }
+}
+
+function renderSidebar(a) {
+  const box = $("#side-courses");
+  $("#side-term").textContent = a.term || "";
+  const overdue = a.summary.overdue;
+  const badgeEl = $("#nav-pending");
+  badgeEl.textContent = overdue || "";
+  badgeEl.classList.toggle("on", overdue > 0);
+  badgeEl.title = overdue ? `${overdue} atrasada(s)` : "";
+  if (!a.courses.length) {
+    box.innerHTML = state.courses.slice(0, 14).map((c) => `<a href="#/items?course_id=${c.id}"><span class="dot-c" style="background:${courseColor(c.id)}"></span><span class="nm">${esc(shortCourse(c.name))}</span><span class="ct">${c.items}</span></a>`).join("");
+    return;
+  }
+  box.innerHTML = a.courses.map((c) => {
+    const o = c.official;
+    const tail = c.overdue ? `<span class="ct" style="color:var(--red)">${c.overdue}!</span>` : c.pending ? `<span class="ct">${c.pending}</span>` : o.partial != null ? `<span class="ct">${fmtN(o.partial)}</span>` : "";
+    return `<a href="#/academic" data-course="${c.course_id}" title="${esc(c.name)}"><span class="dot-c" style="background:${courseColor(c.course_id)}"></span><span class="nm">${esc(shortCourse(c.name))}</span>${tail}</a>`;
+  }).join("");
 }
 
 // ------------------------------------------------------------------ dashboard
-function statCards(st) {
-  const s = st.stats, bs = s.by_status, br = s.by_review;
-  const cards = [
-    ["Itens", s.items, `${state.courses.length} matérias`, "blue"],
-    ["Concluídos", bs.completed || 0, `${s.documents} arquivos .md`, "green"],
-    ["Fila / processando", (bs.queued || 0) + (bs.processing || 0), "aguardando worker", ""],
-    ["Falhas", bs.failed || 0, "ver detalhes", (bs.failed || 0) ? "red" : ""],
-    ["Para revisar", br.unreviewed || 0, `${br.approved || 0} aprovados · ${br.needs_changes || 0} ajustes`, "yellow"],
-    ["Chunks", s.chunks, `${s.embedded_chunks} com embedding`, "purple"],
-  ];
-  return `<div class="stats">${cards.map(([k, v, sub, c]) => `<div class="stat ${c}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${esc(sub)}</div></div>`).join("")}</div>`;
-}
-
-function funnel(st) {
-  const by = st.stats.by_stage;
-  return `<div class="funnel">${STAGES.map((s) => `<a href="#/items?stage=${s}" class="${s === "drafted" ? "future" : ""}" title="${s === "drafted" ? "Próxima fase" : ""}">
-      <div class="n">${by[s] || 0}</div><div class="l">${STAGE_LABEL[s]}</div></a>`).join("")}</div>`;
-}
-
 function itemRow(it, { compact = false } = {}) {
   return `<tr class="row ${state.drawerItem === it.id ? "selected" : ""}" data-item="${it.id}">
     <td class="muted nowrap" title="${esc(fmtDate(it.collected_at))}">${age(it.collected_at)}</td>
@@ -181,33 +215,97 @@ function itemRow(it, { compact = false } = {}) {
   </tr>`;
 }
 
+const EVENT_STYLE = {
+  item_discovered: ["plus", "blue"], item_changed: ["refresh", "yellow"], item_completed: ["check", "green"],
+  item_failed: ["alert", "red"], item_duplicate: ["copy", "gray"], item_reviewed: ["eye", "purple"],
+  item_retry: ["refresh", "yellow"], item_requeued: ["refresh", "gray"], stage_completed: ["layers", "gray"],
+  grade_posted: ["star", "purple"], official_grade: ["star", "purple"], assignment_graded: ["star", "purple"],
+  deadline_new: ["calendar", "yellow"], deadline_done: ["check", "green"], academic_synced: ["cap", "blue"],
+};
+const clock = (iso) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
 function eventRow(e, fresh) {
-  const title = e.item_title ? `${e.course_name ? e.course_name + " › " : ""}${e.item_title}` : (e.data && e.data.course) || "pipeline";
-  return `<div class="ev ${esc(e.level)} ${esc(e.kind)} ${fresh ? "fresh" : ""}" data-item="${e.item_id ?? ""}">
-    <div class="bar"></div>
-    <div><div class="m">${esc(e.message)}</div><div class="s">${esc(title)}${e.stage ? ` · ${STAGE_LABEL[e.stage]}` : ""}</div></div>
-    <div class="age" title="${esc(fmtDate(e.created_at))}">${age(e.created_at)}</div>
+  const [icon, color] = e.level === "error" ? ["alert", "red"] : EVENT_STYLE[e.kind] || ["activity", "gray"];
+  const where = e.item_title ? `${shortCourse(e.course_name)} › ${e.item_title}` : shortCourse((e.data && e.data.course) || "");
+  const today = new Date(e.created_at).toDateString() === new Date().toDateString();
+  return `<div class="ev ${color} ${fresh ? "fresh" : ""}" data-item="${e.item_id ?? ""}" title="${esc(fmtDate(e.created_at))}">
+    <div class="age">${today ? clock(e.created_at) : age(e.created_at)}</div>
+    <div class="ico">${ic(icon)}</div>
+    <div><div class="m">${esc(e.message)}</div>${where ? `<div class="s">${esc(where)}${e.stage ? ` · ${STAGE_LABEL[e.stage]}` : ""}</div>` : ""}</div>
   </div>`;
+}
+
+function heroBar(value, scale, passing, color) {
+  const w = value == null ? 0 : Math.max(0, Math.min(100, (value / scale) * 100));
+  const mark = (passing / scale) * 100;
+  return `<div class="hero-bar"><div class="fill" style="width:${w}%;background:${color}"></div>
+    <div class="mark" style="left:${mark}%"><span>${fmtN(passing, 0)}</span></div></div>`;
 }
 
 async function renderDashboard() {
   await refreshShared();
-  const [recent, events] = await Promise.all([api("/api/items?limit=15"), api("/api/events?limit=40")]);
+  const [recent, events] = await Promise.all([api("/api/items?limit=12"), api("/api/events?limit=40")]);
   const prevMax = state.lastEventId;
   state.lastEventId = events[0]?.id || prevMax;
-  const sorted = [...recent.items].sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+  const st = state.stats.stats, a = state.academic;
+  const sorted = [...recent.items].sort((x, y) => new Date(y.updated_at) - new Date(x.updated_at));
+  const avg = a?.summary.average ?? null;
+  const pass = a?.passing_grade ?? 7, scale = a?.grade_scale ?? 10;
+  const avgColor = avg == null ? "var(--line-2)" : avg >= pass ? "var(--green)" : "var(--yellow)";
+  const last = st.last_run ? `última coleta ${age(st.last_run.started_at)} atrás` : "nenhuma coleta ainda";
+
+  const hero = a ? `<section class="panel hero">
+      <div class="hero-top">
+        <div><div class="hero-label">Média geral · notas oficiais</div><div class="hero-num" style="color:${avg == null ? "var(--subtle)" : avgColor}">${avg == null ? "—" : fmtN(avg)}</div></div>
+        <div class="hero-title">${a.summary.at_risk ? `<span style="color:var(--red)">${a.summary.at_risk} disciplina(s) em risco</span>` : avg == null ? "Lance P1/P2 na aba Acadêmico" : "Tudo dentro da média"}
+          <small>Semestre ${esc(a.term || "—")} · aprovação com ${fmtN(pass, 0)}</small></div>
+      </div>
+      ${heroBar(avg, scale, pass, avgColor)}
+      <div class="hero-foot"><span><b>${a.summary.pending}</b> pendências</span><span style="color:${a.summary.overdue ? "var(--red)" : "inherit"}"><b>${a.summary.overdue}</b> atrasadas</span>
+        <span><b>${a.summary.due_7d}</b> vencem em 7 dias</span><span><b>${a.courses.length}</b> disciplinas</span></div>
+    </section>` : "";
+
+  const cards = [
+    ["Materiais", st.items, `${state.courses.length} disciplinas`, ""],
+    ["Arquivos .md", st.documents, `${st.chunks} trechos indexados`, "green"],
+    ["Para revisar", st.by_review.unreviewed || 0, `${st.by_review.approved || 0} aprovados`, "yellow"],
+    ["Falhas", st.by_status.failed || 0, (st.by_status.queued || 0) + (st.by_status.processing || 0) ? "há itens na fila" : "fila vazia", (st.by_status.failed || 0) ? "red" : ""],
+  ];
+
+  const courses = a ? a.courses.map((c) => {
+    const o = c.official, m = c.standing;
+    const value = o.final ?? o.partial ?? m.partial_average;
+    const label = o.final != null ? "média final" : o.partial != null ? "parcial oficial" : "atividades Moodle";
+    const status = o.status === "abaixo_da_media" ? ["Abaixo", "red"] : STANDING[o.status] || [o.status, ""];
+    const color = value == null ? "var(--line-2)" : value >= pass ? "var(--green)" : value >= pass * 0.75 ? "var(--yellow)" : "var(--red)";
+    const need = o.final == null && o.needed != null && o.status !== "aprovado" && o.status !== "sem_notas" ? ` · precisa ${fmtN(o.needed)}` : "";
+    return `<div class="proj" data-course="${c.course_id}">
+      <div class="top"><span class="dot-c" style="background:${courseColor(c.course_id)}"></span><span class="nm" title="${esc(c.name)}">${esc(shortCourse(c.name))}</span><span class="val">${value == null ? "—" : fmtN(value)}</span></div>
+      <div class="mini"><div class="fill" style="width:${value == null ? 0 : Math.min(100, (value / scale) * 100)}%;background:${color}"></div><div class="pass" style="left:${(pass / scale) * 100}%"></div></div>
+      <div class="sub">${badge(status)} <span>${label}${need}${c.pending ? ` · ${c.pending} pend.` : ""}</span></div>
+    </div>`;
+  }).join("") : "";
+
   $("#view").innerHTML = `
-    ${statCards(state.stats)}
-    ${funnel(state.stats)}
-    <div class="grid-2">
+    ${pageHead("Visão geral", `${new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" })} · ${last}`)}
+    ${hero}
+    <div class="stats">${cards.map(([k, v, sub, c]) => `<div class="stat ${c}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${esc(sub)}</div></div>`).join("")}</div>
+    <div class="grid-3">
       <section class="panel">
-        <div class="panel-head"><span class="title">Atividade recente</span><span class="meta"><a href="#/items">ver todos →</a></span></div>
-        ${sorted.length ? `<table class="t"><thead><tr><th>Idade</th><th>Item</th><th class="hide-sm">Tipo</th><th>Estágio</th><th>Status</th><th class="hide-sm">Revisão</th></tr></thead>
-          <tbody>${sorted.map((i) => itemRow(i, { compact: true })).join("")}</tbody></table>`
-          : `<div class="empty">Nenhum item ainda. Coloque arquivos em <span class="mono">data/inbox/&lt;Disciplina&gt;/&lt;Aula&gt;/</span> e clique em <b>Executar agora</b>.</div>`}
+        <div class="panel-head"><span class="title">Disciplinas</span><span class="meta"><a href="#/academic">detalhes →</a></span></div>
+        ${courses || '<div class="empty">Sem dados acadêmicos (modo Moodle).</div>'}
       </section>
       <section class="panel">
-        <div class="panel-head"><span class="title">Feed de eventos</span><span class="meta">ao vivo</span></div>
+        <div class="panel-head"><span class="title">Atividade recente</span><span class="meta"><a href="#/items">ver todos →</a></span></div>
+        ${sorted.length ? `<table class="t compact"><thead><tr><th>Idade</th><th>Material</th><th>Estágio</th><th>Status</th></tr></thead>
+          <tbody>${sorted.map((it) => `<tr class="row ${state.drawerItem === it.id ? "selected" : ""}" data-item="${it.id}">
+            <td class="muted nowrap">${age(it.collected_at)}</td>
+            <td class="title-cell"><div class="t1">${esc(it.title)}</div><div class="t2">${esc(shortCourse(it.course))} · ${esc(it.module)}</div></td>
+            <td>${stepper(it, { label: false })}</td><td>${badge(STATUS[it.status])}</td></tr>`).join("")}</tbody></table>`
+          : `<div class="empty">Nenhum material ainda. Clique em <b>Executar agora</b>.</div>`}
+      </section>
+      <section class="panel">
+        <div class="panel-head"><span class="title">Últimas atualizações</span><span class="meta">ao vivo</span></div>
         <div class="feed">${events.map((e) => eventRow(e, prevMax && e.id > prevMax)).join("") || '<div class="empty">Sem eventos.</div>'}</div>
       </section>
     </div>`;
@@ -238,7 +336,11 @@ async function renderItems(params) {
     }
   } else body = page.items.map((i) => itemRow(i)).join("");
 
+  const by = state.stats.stats.by_stage;
+  const funnel = `<div class="funnel">${STAGES.map((st) => `<a href="#/items?stage=${st}" class="${st === "drafted" ? "future" : ""}"><div class="n">${by[st] || 0}</div><div class="l">${STAGE_LABEL[st]}</div></a>`).join("")}</div>`;
   $("#view").innerHTML = `
+    ${pageHead("Materiais", `${page.total} itens · Second Brain em Markdown`)}
+    ${funnel}
     <section class="panel">
       <form class="filters" id="filters">
         <input class="input" name="q" placeholder="Buscar título, módulo ou arquivo…" value="${esc(params.get("q") || "")}" />
@@ -284,7 +386,7 @@ async function renderRuns() {
   await refreshShared();
   const runs = state.stats.runs;
   const st = { running: ["Rodando", "blue pulse"], succeeded: ["Sucesso", "green"], failed: ["Falhou", "red"], skipped: ["Ignorada", "gray"] };
-  $("#view").innerHTML = `<section class="panel">
+  $("#view").innerHTML = `${pageHead("Execuções", "Histórico de coletas do pipeline")}<section class="panel">
     <div class="panel-head"><span class="title">Execuções do pipeline</span><span class="meta">${esc(state.health?.scheduler?.mode || "")}${state.health?.scheduler?.interval_seconds ? ` · a cada ${state.health.scheduler.interval_seconds}s` : ""}</span></div>
     ${runs.length ? `<table class="t"><thead><tr><th>#</th><th>Início</th><th>Gatilho</th><th>Status</th><th>Descobertos</th><th>Processados</th><th>Falhas</th><th>Duração</th><th>Erro</th></tr></thead><tbody>
       ${runs.map((r) => {
@@ -361,31 +463,36 @@ async function renderAcademic() {
     ["Pendências", s.pending, "na linha do tempo do Moodle", "blue"],
     ["Atrasadas", s.overdue, "prazo já passou", s.overdue ? "red" : ""],
     ["Próximos 7 dias", s.due_7d, "entregas a vencer", s.due_7d ? "yellow" : ""],
-    ["Média geral", s.average == null ? "—" : fmtN(s.average), `notas oficiais lançadas · mínimo ${fmtN(a.passing_grade, 0)}`, "green"],
+    ["Aprovadas", a.courses.filter((c) => c.official.status === "aprovado").length, `de ${a.courses.length} disciplinas`, "green"],
     ["Em risco", s.at_risk, "disciplinas", s.at_risk ? "red" : ""],
   ];
-  const chips = [...a.terms.map((t) => [t, t === a.current_term ? `${t} (atual)` : t]), ["all", "Todos"]]
-    .map(([v, l]) => `<button class="btn ${((a.term ?? "all") === v) ? "btn-primary" : ""}" data-term="${esc(v)}" style="height:26px">${esc(l)}</button>`).join("");
+  const chips = [...a.terms.map((t) => [t, t === a.current_term ? `${t} · atual` : t]), ["all", "Todos"]]
+    .map(([v, l]) => `<button class="btn chip ${((a.term ?? "all") === v) ? "on" : ""}" data-term="${esc(v)}">${esc(l)}</button>`).join("");
   const heads = Array.from({ length: a.official_periods }, (_, i) => `<th>P${i + 1}</th>`).join("");
   const rows = a.courses.map((c) => {
     const o = c.official;
     const label = o.status === "abaixo_da_media" ? ["Abaixo da média", "red"] : STANDING[o.status] || [o.status, ""];
     return `<tr class="row" data-course="${c.course_id}">
-      <td class="title-cell"><div class="t1">${esc(c.name)}</div><div class="t2">${c.graded_items}/${c.total_items} atividades com nota no Moodle</div></td>
+      <td class="title-cell"><div class="t1" title="${esc(c.name)}"><span class="dot-c" style="display:inline-block;margin-right:7px;background:${courseColor(c.course_id)}"></span>${esc(shortCourse(c.name))}</div><div class="t2">${c.graded_items}/${c.total_items} atividades no Moodle</div></td>
       ${periodInputs(c, a)}
       <td class="num"><b>${o.final != null ? fmtN(o.final) : o.partial != null ? `<span class="muted">${fmtN(o.partial)}</span>` : "—"}</b></td>
       <td>${neededCell(o, a)}</td>
       <td>${badge(label)}</td>
-      <td class="hide-sm">${gradeBar(c.standing.partial_average, a.grade_scale, a.passing_grade)}</td>
+      <td class="num hide-sm" title="Média nas atividades corrigidas do Moodle">${c.standing.partial_average == null ? '<span class="muted">—</span>' : fmtN(c.standing.partial_average)}</td>
       <td class="num">${c.pending ? `${c.pending}${c.overdue ? ` <span style="color:var(--red)">(${c.overdue}!)</span>` : ""}` : '<span class="muted">0</span>'}</td>
     </tr>`;
   }).join("");
+  const avgColor = s.average == null ? "var(--line-2)" : s.average >= a.passing_grade ? "var(--green)" : "var(--yellow)";
   $("#view").innerHTML = `
+    ${pageHead("Acadêmico", `Média final = média de P1…P${a.official_periods} ≥ ${fmtN(a.passing_grade, 0)} · notas oficiais do portal do aluno`, chips)}
+    <section class="panel hero"><div class="hero-top"><div><div class="hero-label">Média geral</div><div class="hero-num" style="color:${s.average == null ? "var(--subtle)" : avgColor}">${s.average == null ? "—" : fmtN(s.average)}</div></div>
+      <div class="hero-title">${s.at_risk ? `<span style="color:var(--red)">${s.at_risk} em risco</span>` : "Sem disciplinas em risco"}<small>${a.term ? `Semestre ${esc(a.term)}` : "Todos os semestres"}</small></div></div>
+      ${heroBar(s.average, a.grade_scale, a.passing_grade, avgColor)}</section>
     <div class="stats five">${cards.map(([k, v, sub, cl]) => `<div class="stat ${cl}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${esc(sub)}</div></div>`).join("")}</div>
     <div class="grid-2">
       <section class="panel">
-        <div class="panel-head"><span class="title">Disciplinas</span><span class="meta" style="display:flex;gap:6px;flex-wrap:wrap">${chips}</span></div>
-        ${a.courses.length ? `<table class="t"><thead><tr><th>Disciplina</th>${heads}<th>Média</th><th>Precisa</th><th>Situação</th><th class="hide-sm">Atividades (Moodle)</th><th>Pend.</th></tr></thead><tbody>${rows}</tbody></table>`
+        <div class="panel-head"><span class="title">Disciplinas</span><span class="meta">${a.courses.length}</span></div>
+        ${a.courses.length ? `<table class="t academic"><thead><tr><th>Disciplina</th>${heads}<th>Média</th><th>Precisa</th><th>Situação</th><th class="hide-sm">Moodle</th><th>Pend.</th></tr></thead><tbody>${rows}</tbody></table>`
           : '<div class="empty">Sem dados acadêmicos para este semestre.</div>'}
         <div class="note">Média final = (${Array.from({ length: a.official_periods }, (_, i) => `P${i + 1}`).join(" + ")}) / ${a.official_periods} ≥ ${fmtN(a.passing_grade, 0)}. Digite as notas do portal do aluno nos campos P1/P2 (salva ao sair do campo).
           "≈ na prova" estima a nota de prova supondo ${Math.round((1 - a.activities_weight) * 100)}% prova + ${Math.round(a.activities_weight * 100)}% atividades do Moodle (MT_ACTIVITIES_WEIGHT).</div>
@@ -557,6 +664,16 @@ document.addEventListener("click", async (e) => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
 window.addEventListener("hashchange", render);
+function applyThemeIcon() {
+  const btn = $("#theme-toggle");
+  if (btn) btn.innerHTML = ic(document.documentElement.dataset.theme === "light" ? "moon" : "sun");
+}
+$("#theme-toggle")?.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("mt-theme", next); } catch {}
+  applyThemeIcon();
+});
 document.addEventListener("change", (e) => { if (e.target.matches("input.pin")) saveOfficial(e.target); });
 document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input.pin")) e.target.blur(); });
 
@@ -572,4 +689,6 @@ function schedulePoll() {
   }, POLL_MS);
 }
 
+hydrateIcons();
+applyThemeIcon();
 render().then(schedulePoll);

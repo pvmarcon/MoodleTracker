@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,25 +7,39 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
+  <script>
+    try { const t = localStorage.getItem("mt-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand"><img src="/static/favicon.svg" alt="" /> Moodle<span>Tracker</span></div>
-    <nav class="tabs" aria-label="Seções">
-      <a href="#/dashboard" data-view="dashboard">Dashboard</a>
-      <a href="#/items" data-view="items">Itens</a>
-      <a href="#/academic" data-view="academic">Acadêmico</a>
-      <a href="#/runs" data-view="runs">Execuções</a>
-    </nav>
-    <div class="topbar-right">
-      <div id="health" class="health" title="Status"><span class="dot"></span><span class="label">…</span></div>
-      <button id="run-now" class="btn btn-primary" type="button" title="Executar pipeline agora">▶<span class="hide-sm"> Executar agora</span></button>
-    </div>
-  </header>
+  <div class="app">
+    <aside class="sidebar" aria-label="Navegação">
+      <div class="brand"><img src="/static/favicon.svg" alt="" /><span>MoodleTracker</span></div>
+      <nav class="nav">
+        <a href="#/dashboard" data-view="dashboard"><span data-icon="home"></span>Visão geral</a>
+        <a href="#/academic" data-view="academic"><span data-icon="cap"></span>Acadêmico<em id="nav-pending"></em></a>
+        <a href="#/items" data-view="items"><span data-icon="file"></span>Materiais</a>
+        <a href="#/runs" data-view="runs"><span data-icon="activity"></span>Execuções</a>
+      </nav>
+      <div class="side-section">
+        <div class="side-title">Disciplinas <span id="side-term"></span></div>
+        <div id="side-courses" class="side-courses"></div>
+      </div>
+      <div class="side-footer">
+        <div id="health" class="health" title="Status"><span class="dot"></span><span class="label">…</span></div>
+        <div class="side-actions">
+          <button id="run-now" class="btn btn-primary" type="button" title="Executar pipeline agora"><span data-icon="play"></span><span class="hide-sm">Executar agora</span></button>
+          <button id="theme-toggle" class="btn btn-ghost icon-btn" type="button" title="Alternar tema" aria-label="Alternar tema"><span data-icon="moon"></span></button>
+        </div>
+      </div>
+    </aside>
 
-  <main id="view" class="container"></main>
+    <main class="main">
+      <div id="view" class="container"></div>
+    </main>
+  </div>
 
   <aside id="drawer" class="drawer" aria-hidden="true">
     <div class="drawer-backdrop" data-close></div>
