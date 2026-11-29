@@ -50,7 +50,9 @@ class MoodleCollector:
     def discover(self) -> Iterator[RawItem]:
         site = self.client.site_info()  # falha de autenticação aborta a coleta inteira (CollectorError)
         log.info("moodle.collect_started", site=site.sitename, user=site.username)
-        for course in self.courses():
+        courses = self.courses()
+        for idx, course in enumerate(courses, start=1):
+            log.info("moodle.course", progress=f"{idx}/{len(courses)}", course=course.fullname)
             try:
                 resources = list(self.client.iter_resources(course))
             except MoodleAuthError:
@@ -120,7 +122,7 @@ class MoodleCollector:
         else:
             path = self.client.download(res, path)
             self._write_meta(path, res)
-            log.debug("moodle.fetched", course=res.course_name, filename=path.name, module_type=res.module_type)
+            log.info("moodle.fetched", course=res.course_name, filename=path.name, module_type=res.module_type)
 
         suffix = path.suffix.lower()
         if suffix not in self.extensions:  # nome real (modo web) revelou um formato não suportado
