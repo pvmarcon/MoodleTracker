@@ -11,7 +11,8 @@ services:
       # Porta do host 5433 evita conflito com um PostgreSQL instalado localmente (comum no Windows).
       - "${MT_DB_HOST_PORT:-5433}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # Volume com nome próprio: não reaproveita dados de outros projetos/versões do PostgreSQL.
+      - pgvector-data:/var/lib/postgresql/data
       - ./sql/00-extensions.sql:/docker-entrypoint-initdb.d/00-extensions.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U moodletracker -d moodletracker"]
@@ -30,5 +31,7 @@ services:
       - ollama:/root/.ollama
 
 volumes:
-  pgdata:
+  pgvector-data:
+    name: moodletracker-pgvector-pg16
   ollama:
+    name: moodletracker-ollama
