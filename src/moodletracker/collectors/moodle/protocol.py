@@ -52,6 +52,9 @@ class MoodleResource(BaseModel):
     filesize: int | None = None
     time_modified: datetime | None = None
     due_at: datetime | None = None
+    opened_at: datetime | None = Field(default=None, description='Abertura da atividade ("Aberto: …")')
+    section_index: int | None = Field(default=None, description="Posição da seção na página do curso")
+    position: int | None = Field(default=None, description="Ordem do módulo dentro da página do curso")
     view_url: str | None = None
     description_html: str | None = Field(default=None, description="Descrição do módulo (usada em links externos)")
     filename_known: bool = Field(

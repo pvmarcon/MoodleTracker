@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import Select, delete, func, or_, select, text, update
+from sqlalchemy import Select, delete, func, literal, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -489,6 +489,85 @@ class PipelineRepository:
                 )
                 for c, path, title, loc, course, r in s.execute(stmt).all()
             ]
+
+    def timeline_rows(self, course_ids: Sequence[int] | None = None) -> list[dict[str, Any]]:
+        """Itens com conteúdo indexado + dados para estimar a data de publicação (agent.timeline)."""
+        stmt = (
+            select(
+                Item.id,
+                Item.course_id,
+                Course.name,
+                Item.title,
+                Item.module,
+                Item.extra,
+                Item.modified_at,
+                Item.created_at,
+            )
+            .join(Course, Course.id == Item.course_id)
+            .where(Item.duplicate_of_id.is_(None), Item.id.in_(select(Chunk.item_id).distinct()))
+        )
+        if course_ids:
+            stmt = stmt.where(Item.course_id.in_(list(course_ids)))
+        with self._sessions() as s:
+            return [
+                {
+                    "id": i,
+                    "course_id": cid,
+                    "course": course,
+                    "title": title,
+                    "module": module,
+                    "extra": extra,
+                    "modified_at": modified,
+                    "created_at": created,
+                }
+                for i, cid, course, title, module, extra, modified, created in s.execute(stmt).all()
+            ]
+
+    def chunks_for_items(self, item_ids: Sequence[int], query: str = "", k: int = 8) -> list[ChunkHit]:
+        """Trechos dos itens dados (na ordem recebida), distribuídos entre eles; com ``query``, os que mais
+        combinam primeiro dentro de cada item. Usado quando a pergunta pede "o mais recente", "desta semana"…"""
+        ids = list(dict.fromkeys(item_ids))
+        if not ids or k <= 0:
+            return []
+        words = sorted({w.lower() for w in re.findall(r"\w{3,}", query)})[:24]
+        doc = func.to_tsvector("portuguese", Chunk.heading_path + " " + Chunk.content)
+        matched = func.ts_rank_cd(doc, func.to_tsquery("portuguese", " | ".join(words))) if words else literal(0.0)
+        rank = matched.label("rank")
+        stmt = (
+            select(Chunk, Document.path, Document.title, Document.locator, Document.ordinal, Course.name, rank)
+            .join(Document, Document.id == Chunk.document_id)
+            .join(Item, Item.id == Chunk.item_id)
+            .join(Course, Course.id == Item.course_id)
+            .where(Chunk.item_id.in_(ids))
+        )
+        per_item: dict[int, list[tuple[float, int, int, ChunkHit]]] = {i: [] for i in ids}
+        with self._sessions() as s:
+            for c, path, title, loc, doc_ord, course, r in s.execute(stmt).all():
+                hit = ChunkHit(
+                    chunk_id=c.id,
+                    item_id=c.item_id,
+                    course=course,
+                    document_path=path,
+                    document_title=title,
+                    locator=loc,
+                    heading_path=c.heading_path,
+                    content=c.content,
+                    distance=1 / (1 + float(r)),
+                )
+                per_item[c.item_id].append((-float(r), doc_ord, c.ordinal, hit))
+        queues = [sorted(v, key=lambda t: t[:3]) for v in per_item.values() if v]
+        picked: list[tuple[float, int, int, ChunkHit]] = []
+        while queues and len(picked) < k:  # round-robin: cada item contribui antes de repetir
+            for q in list(queues):
+                if len(picked) >= k:
+                    break
+                picked.append(q.pop(0))
+                if not q:
+                    queues.remove(q)
+        # Reagrupa por item (na ordem de recência) e na ordem do documento, para o texto ficar coeso.
+        order = {i: n for n, i in enumerate(ids)}
+        picked.sort(key=lambda t: (order[t[3].item_id], t[1], t[2]))
+        return [t[3] for t in picked]
 
     # ------------------------------------------------------------------ queries (API)
 

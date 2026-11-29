@@ -33,6 +33,7 @@ from bs4.element import Tag
 
 from moodletracker.brain.writer import safe_name
 from moodletracker.collectors.moodle.client import MoodleAuthError, redact
+from moodletracker.collectors.moodle.dates import parse_activity_dates
 from moodletracker.collectors.moodle.external import fetch_external
 from moodletracker.collectors.moodle.protocol import MoodleCourse, MoodleResource, MoodleSite
 from moodletracker.errors import CollectorError
@@ -50,6 +51,12 @@ _VIEW_PAGE_TYPES = {"assign", "quiz", "page", "lesson", "workshop", "choice", "f
 RESOLVED_FILE = ".resolved.json"  # nome real do arquivo de um recurso, descoberto no 1º download
 # Agrupadores sem conteúdo próprio: subseção (Moodle 4.5+) tem suas atividades coletadas na seção aninhada.
 _CONTAINER_TYPES = {"subsection"}
+
+
+def _date_lines(node: Tag) -> list[str]:
+    """Linhas "Rótulo: data" do bloco de datas da atividade (um <div> por data no Moodle 4)."""
+    rows = node.find_all("div", recursive=False) or [node]
+    return [" ".join(r.get_text(" ", strip=True).split()) for r in rows if r.get_text(strip=True)]
 
 
 def _text(el: Tag | None) -> str:
@@ -358,10 +365,14 @@ class MoodleWebClient:
                     seen.add(href)
                     sections += self._sections(self._page(href))
         seen_files: set[str] = set()
-        for section_name, activities, node in sections:
+        position = 0
+        for section_index, (section_name, activities, node) in enumerate(sections):
             for act in activities:
-                yield from self._activity_resources(course, section_name, act)
-            yield from self._inline_files(course, section_name, node, seen_files)
+                position += 1
+                for res in self._activity_resources(course, section_name, act):
+                    yield res.model_copy(update={"section_index": section_index, "position": position})
+            for res in self._inline_files(course, section_name, node, seen_files):
+                yield res.model_copy(update={"section_index": section_index, "position": position})
 
     def _inline_files(self, course: MoodleCourse, section: str, node: Tag, seen: set[str]) -> Iterator[MoodleResource]:
         """Arquivos linkados direto no texto (resumo da seção, rótulos, descrições): ``…/pluginfile.php/…``.
@@ -425,6 +436,7 @@ class MoodleWebClient:
             ".activity-description, .contentafterlink, .description, .contentwithoutlink, .activity-altcontent"
         )
         dates = act.select_one("[data-region='activity-dates'], .activity-dates")
+        opened_at, due_at = parse_activity_dates(_date_lines(dates)) if dates is not None else (None, None)
         base = {
             "course_id": course.id,
             "course_name": course.fullname,
@@ -433,6 +445,8 @@ class MoodleWebClient:
             "module_type": modtype,
             "module_name": name,
             "view_url": view_url,
+            "opened_at": opened_at,
+            "due_at": due_at,
         }
 
         if modtype == "resource" and view_url:

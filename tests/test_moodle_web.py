@@ -71,6 +71,13 @@ def test_course_page_parsing(site: FakeMoodleWeb, tmp_path: Path) -> None:
     label = next(r for r in res if r.module_type == "label")
     assert label.html and "capítulo 2" in label.html
     assert (502, "notas de aula.html") in by_id and (502, "codigo.zip") in by_id
+    # Ordem na página e datas da atividade (âncoras para estimar quando cada material foi publicado).
+    assert pdf.section_index is not None and pdf.position is not None
+    assign = next(r for r in res if r.module_type == "assign")
+    assert assign.due_at is not None and (assign.due_at.day, assign.due_at.month, assign.due_at.hour) == (5, 12, 23)
+    assert assign.opened_at is not None and (assign.opened_at.day, assign.opened_at.month) == (24, 11)
+    positions = [r.position for r in res if r.position is not None]
+    assert positions == sorted(positions)
 
 
 def test_one_section_per_page_format(site: FakeMoodleWeb, tmp_path: Path) -> None:

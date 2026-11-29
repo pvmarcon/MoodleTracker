@@ -325,5 +325,40 @@ def search(
         typer.echo("   " + h.content[:240].replace("\n", " ") + ("…" if len(h.content) > 240 else ""))
 
 
+@app.command()
+def timeline(
+    course: Annotated[str | None, typer.Argument(help="Nome ou sigla da disciplina (ex.: 'banco', 'POO')")] = None,
+    n: Annotated[int, typer.Option("--n", "-n", min=1, max=500, help="Itens por disciplina")] = 15,
+) -> None:
+    """Materiais do mais recente ao mais antigo, com a data estimada de publicação (usada pelo assistente)."""
+    from moodletracker.agent.timeline import build_timeline, detect_courses, fold
+    from moodletracker.container import build_container
+
+    s = _settings()
+    c = build_container(s)
+    try:
+        courses = [(co.id, co.name) for co, _ in c.repo.list_courses()]
+        ids = None
+        if course:
+            ids = detect_courses(course, courses) or [cid for cid, name in courses if fold(course) in fold(name)]
+            if not ids:
+                typer.secho(f"Nenhuma disciplina corresponde a '{course}'.", fg=typer.colors.YELLOW)
+                raise typer.Exit(1)
+        entries = build_timeline(c.repo.timeline_rows(ids))
+    except MoodleTrackerError as exc:
+        _fail(exc)
+    finally:
+        c.close()
+    current = None
+    for e in sorted(entries, key=lambda e: (e.course, e.rank)):
+        if e.rank > n:
+            continue
+        if e.course != current:
+            current = e.course
+            typer.secho(f"\n{e.course}", bold=True)
+        typer.echo(f"  {e.rank:>3}. {e.label():<17} {e.source:<10} {e.title}  ·  {e.module}")
+    typer.echo("\n~ = data estimada pela ordem de publicação no Moodle (id do módulo) entre datas conhecidas.")
+
+
 if __name__ == "__main__":
     app()

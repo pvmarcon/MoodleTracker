@@ -388,11 +388,11 @@ function aiMessageHtml(m, i) {
     : m.streaming ? '<div class="typing"><i></i><i></i><i></i><span style="margin-left:6px">Pensando…</span></div>' : "";
   const err = m.error ? `<div class="err">${esc(m.error)} ${/Configura|chave|provedor|modelo/i.test(m.error) ? '<a href="#/settings?tab=assistant" data-chat-settings>Abrir configurações</a>' : ""}</div>` : "";
   const srcs = !m.streaming && m.sources && m.sources.length
-    ? `<div class="sources">${m.sources.map((s) => `<button type="button" class="src" data-src-item="${s.item_id}" title="${esc(s.course)} › ${esc(s.title)} · ${esc(s.locator)}"><b>${s.n}</b><span>${esc(shortCourse(s.course))} › ${esc(s.title)}${s.locator ? ` · ${esc(s.locator)}` : ""}</span></button>`).join("")}</div>`
+    ? `<div class="sources">${m.sources.map((s) => `<button type="button" class="src" data-src-item="${s.item_id}" title="${esc(s.course)} › ${esc(s.title)} · ${esc(s.locator)}"><b>${s.n}</b><span>${esc(shortCourse(s.course))} › ${esc(s.title)}${s.locator ? ` · ${esc(s.locator)}` : ""}</span>${s.date ? `<i class="dt">${esc(s.date)}</i>` : ""}</button>`).join("")}</div>`
     : "";
   return `<div class="msg-ai" data-msg="${i}">
     <div class="who">${plogo(p)}<span>${esc(label)}</span><span class="model">${esc(modelLabel(m.model))}</span></div>
-    ${worked}${body}${m.note ? `<div class="note">${esc(m.note)}</div>` : ""}${err}${srcs}</div>`;
+    ${m.focus ? `<div class="focus">${ic("calendar")}<span>${esc(m.focus)}</span></div>` : ""}${worked}${body}${m.note ? `<div class="note">${esc(m.note)}</div>` : ""}${err}${srcs}</div>`;
 }
 
 function renderChat() {
@@ -478,7 +478,7 @@ async function sendChat(text) {
         const ev = JSON.parse(line.slice(5));
         if (ev.type === "meta") {
           AG.convId = ev.conversation_id;
-          Object.assign(ai, { provider: ev.provider, provider_label: ev.provider_label, icon: ev.icon, mono: ev.mono, model: ev.model, sources: ev.sources });
+          Object.assign(ai, { provider: ev.provider, provider_label: ev.provider_label, icon: ev.icon, mono: ev.mono, model: ev.model, sources: ev.sources, focus: ev.focus });
         } else if (ev.type === "delta") {
           ai.content += ev.text;
         } else if (ev.type === "done") {

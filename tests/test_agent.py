@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from moodletracker.agent.llm import (
     FALLBACK_BETA,
@@ -255,3 +256,35 @@ def test_text_search_finds_chunks_without_embeddings(app_client) -> None:  # typ
     hits = repo.text_search_chunks("Como funcionam os requisitos funcionais?", k=3)
     assert hits and hits[0].course == "Engenharia de Software" and 0 < hits[0].distance <= 1
     assert repo.text_search_chunks("??", k=3) == []
+
+
+@pytest.mark.db
+def test_recent_content_question_uses_timeline(app_client) -> None:  # type: ignore[no-untyped-def]
+    client, app = app_client
+    client.put("/api/agent/config", json={"provider": "ollama"})
+    fake = FakeChat(["ok"])
+    app.state.agent.client = lambda cfg, max_tokens=None: fake
+    bd = [i for i in client.get("/api/items").json()["items"] if i["course"] == "Banco de Dados"]
+    newest = max(bd, key=lambda i: i["id"])
+    oldest = min(bd, key=lambda i: i["id"])
+    assert newest and newest["id"] != oldest["id"]
+    # Modo web do Moodle: sem data de modificação. O item de menor id foi "visto" bem depois da carga
+    # inicial → é o mais recente de verdade.
+    with app.state.container.engine.begin() as conn:
+        conn.execute(text("UPDATE items SET modified_at = NULL"))
+        conn.execute(
+            text("UPDATE items SET created_at = now() + interval '20 days' WHERE id = :i"), {"i": oldest["id"]}
+        )
+
+    events = _events(
+        client.post("/api/agent/chat", json={"message": "Resuma o conteúdo mais recente de Banco de Dados"})
+    )
+    meta = events[0]
+    assert meta["focus"] == "mais recente · Banco de Dados"
+    assert meta["sources"][0]["item_id"] == oldest["id"] and meta["sources"][0]["date"]
+    assert {s["course"] for s in meta["sources"]} == {"Banco de Dados"}
+    question = fake.calls[0][1][-1].content
+    assert "<linha_do_tempo" in question and question.index(oldest["title"]) < question.index(newest["title"])
+
+    plain = _events(client.post("/api/agent/chat", json={"message": "O que são requisitos funcionais?"}))[0]
+    assert plain["focus"] is None and plain["sources"][0]["course"] == "Engenharia de Software"

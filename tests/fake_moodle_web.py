@@ -336,7 +336,14 @@ class FakeMoodleWeb:
                 )
                 + _activity(507, "resource", "Apresentação", href=f"{BASE}/mod/resource/view.php?id=507")
                 + _activity(502, "folder", "Materiais extras", href=f"{BASE}/mod/folder/view.php?id=502")
-                + _activity(503, "assign", "Lista 1 - Modelagem", href=f"{BASE}/mod/assign/view.php?id=503")
+                + _activity(
+                    503,
+                    "assign",
+                    "Lista 1 - Modelagem",
+                    href=f"{BASE}/mod/assign/view.php?id=503",
+                    extra='<div data-region="activity-dates"><div><strong>Aberto:</strong> segunda-feira, 24 nov. 2026, 00:00</div>'
+                    "<div><strong>Vencimento:</strong> sexta-feira, 5 dez. 2026, 23:59</div></div>",
+                )
                 + _activity(
                     504,
                     "label",

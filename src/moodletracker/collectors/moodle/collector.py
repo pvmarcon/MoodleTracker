@@ -159,6 +159,12 @@ class MoodleCollector:
         metadata = {"moodle_module_id": str(res.module_id), "moodle_module_type": res.module_type}
         if res.due_at:
             metadata["due_at"] = res.due_at.isoformat()
+        if res.opened_at:
+            metadata["opened_at"] = res.opened_at.isoformat()
+        if res.section_index is not None:
+            metadata["moodle_section"] = str(res.section_index)
+        if res.position is not None:
+            metadata["moodle_position"] = str(res.position)
         if res.view_url:
             metadata["view_url"] = res.view_url
         size = path.stat().st_size

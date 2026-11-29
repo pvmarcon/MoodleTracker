@@ -83,6 +83,13 @@ Provedores aceitos: Claude (Anthropic), ChatGPT (OpenAI), Gemini, DeepSeek, Kimi
   Também valem as variáveis de ambiente padrão de cada provedor, como `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` e `GEMINI_API_KEY`.
 - A cada pergunta, o assistente recebe o **painel acadêmico** (notas, médias e prazos) e os **trechos mais relevantes dos materiais**, e cita as fontes como [n].
   Clicar numa citação abre o material. Sem embeddings, a busca é por palavras (full-text em português).
+- **Perguntas sobre tempo** ("o conteúdo mais recente de BD", "o que vimos esta semana", "materiais de outubro", "as últimas 2 aulas de POO")
+  escolhem os materiais pela **linha do tempo** da disciplina, não pela semelhança de texto. A disciplina pode ser citada pelo nome ou pela sigla.
+  O Moodle não informa quando um arquivo foi publicado, então a data é estimada:
+  - datas reais quando existem: abertura ou prazo das atividades, ou a coleta que encontrou o material pela primeira vez;
+  - para o resto, a **ordem de publicação** (o id do módulo no Moodle é sequencial), com a data interpolada entre as datas conhecidas.
+
+  Datas estimadas aparecem como `~10/11` (ou `após`/`até`). `moodletracker timeline banco` mostra a ordem usada.
 - As conversas ficam salvas no banco. Use o histórico no topo do chat para voltar a uma conversa.
 - Configurações e chaves só podem ser alteradas a partir do próprio computador. Para permitir isso de outro computador da rede, use `MT_ALLOW_REMOTE_ADMIN=true`.
 
@@ -110,6 +117,7 @@ Também funciona com OpenAI (`MT_EMBEDDING_BASE_URL=https://api.openai.com/v1`, 
 | `moodletracker worker` | só o scheduler (para separar processos) |
 | `moodletracker samples` | gera material de exemplo |
 | `moodletracker search "pergunta"` | busca semântica com citações (`arquivo.md · p. 3`) |
+| `moodletracker timeline [disciplina]` | materiais do mais recente ao mais antigo, com a data estimada |
 
 ## Desenvolvimento
 

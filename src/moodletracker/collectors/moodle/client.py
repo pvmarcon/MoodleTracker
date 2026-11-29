@@ -241,12 +241,15 @@ class MoodleWSClient:
 
     def iter_resources(self, course: MoodleCourse) -> Iterator[MoodleResource]:
         sections = self.call("core_course_get_contents", courseid=course.id)
+        position = 0
         for idx, section in enumerate(sections):
             section_name = (section.get("name") or "").strip() or ("Geral" if idx == 0 else f"Seção {idx}")
             for mod in section.get("modules", []):
+                position += 1
                 if not mod.get("uservisible", True) or mod.get("visible", 1) == 0:
                     continue
-                yield from self._module_resources(course, section_name, mod)
+                for res in self._module_resources(course, section_name, mod):
+                    yield res.model_copy(update={"section_index": idx, "position": position})
 
     def _module_resources(self, course: MoodleCourse, section: str, mod: dict[str, Any]) -> Iterator[MoodleResource]:
         modname = str(mod.get("modname", ""))
@@ -265,6 +268,12 @@ class MoodleWSClient:
             or dates.get("timeclose")
             or next((v for k, v in dates.items() if v and re.search(r"venc|prazo|due|fecha|close", str(k), re.I)), None)
         )
+        opened = (
+            dates.get("allowsubmissionsfromdate")
+            or dates.get("timeopen")
+            or next((v for k, v in dates.items() if v and re.search(r"abert|abre|open|dispon", str(k), re.I)), None)
+        )
+        base["opened_at"] = opened
         files = [c for c in mod.get("contents", []) or [] if c.get("type") == "file" and c.get("fileurl")]
 
         if modname in {"resource", "folder"} and files:

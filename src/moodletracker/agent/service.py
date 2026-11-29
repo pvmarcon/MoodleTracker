@@ -7,8 +7,10 @@ citados na resposta; o que não estiver nos materiais é sinalizado como conheci
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -16,6 +18,15 @@ from moodletracker.agent.llm import ChatClient, ChatMessage, ChatOptions, LLMErr
 from moodletracker.agent.prefs import AgentConfig, PreferencesService
 from moodletracker.agent.providers import PROVIDERS, ProviderSpec, get_provider, model_label
 from moodletracker.agent.secrets import SecretStore, key_status, resolve_key
+from moodletracker.agent.timeline import (
+    TimeIntent,
+    TimelineEntry,
+    build_timeline,
+    detect_courses,
+    parse_intent,
+    select_items,
+    topic_terms,
+)
 from moodletracker.api.academic_view import build_overview
 from moodletracker.container import Container
 from moodletracker.db.agent_repo import AgentRepository, MessageRecord
@@ -25,6 +36,7 @@ from moodletracker.logs import get_logger
 log = get_logger(__name__)
 
 HISTORY_TURNS = 16
+TIMELINE_ROWS = 8
 SNIPPET_CHARS = 1_800
 
 STYLE = {
@@ -36,6 +48,21 @@ STYLE = {
 
 def _fmt(v: float | None) -> str:
     return "—" if v is None else f"{v:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+
+
+@dataclass
+class Retrieval:
+    hits: list[ChunkHit] = field(default_factory=list)
+    intent: TimeIntent = field(default_factory=TimeIntent)
+    timeline: dict[int, TimelineEntry] = field(default_factory=dict)
+    focus: list[TimelineEntry] = field(default_factory=list)
+    course_names: list[str] = field(default_factory=list)
+
+    def describe(self) -> str | None:
+        """Resumo do filtro aplicado, mostrado na UI ("mais recente · Banco de Dados")."""
+        bits = [self.intent.label] if self.intent.active else []
+        bits += [re.sub(r"\s+\d{2}[A-Z]-\d{4}/\d\s*$", "", n) for n in self.course_names]
+        return " · ".join(bits) or None
 
 
 class AgentService:
@@ -142,19 +169,44 @@ class AgentService:
                 lines.append(f"- {d.due_at:%d/%m %H:%M} · {d.name} ({d.course_name or '—'})")
         return "\n".join(lines)
 
-    def retrieve(self, query: str, cfg: AgentConfig, course_id: int | None) -> list[ChunkHit]:
+    def retrieve(self, query: str, cfg: AgentConfig, course_id: int | None) -> Retrieval:
+        """Trechos para a pergunta. Pedidos temporais ("o mais recente", "desta semana", "de outubro")
+        escolhem os materiais pela linha do tempo da disciplina em vez da semelhança de texto."""
         if not cfg.use_materials:
-            return []
+            return Retrieval()
         try:
-            if self.c.embedder is not None:
-                vector = self.c.embedder.embed([query])[0]
-                hits = self.c.repo.search_chunks(vector, k=cfg.materials_k, course_id=course_id)
-                if hits:
-                    return hits
-            return self.c.repo.text_search_chunks(query, k=cfg.materials_k, course_id=course_id)
+            return self._retrieve(query, cfg, course_id)
         except Exception:
             log.exception("agent.retrieve_failed")
-            return []
+            return Retrieval()
+
+    def _retrieve(self, query: str, cfg: AgentConfig, course_id: int | None) -> Retrieval:
+        repo = self.c.repo
+        courses = [(co.id, co.name) for co, _ in repo.list_courses()]
+        scope = [course_id] if course_id else detect_courses(query, courses)
+        intent = parse_intent(query, datetime.now(UTC))
+        timeline = build_timeline(repo.timeline_rows(scope or None))
+        r = Retrieval(
+            intent=intent,
+            timeline={e.item_id: e for e in timeline},
+            course_names=[name for cid, name in courses if cid in scope],
+        )
+        if intent.active:
+            chosen = select_items(timeline, intent)
+            if not scope:
+                chosen = chosen[: intent.limit or 6]
+            r.focus = chosen
+            r.hits = repo.chunks_for_items(
+                [e.item_id for e in chosen], topic_terms(query, r.course_names), k=max(cfg.materials_k, 10)
+            )
+            return r
+        single = scope[0] if len(scope) == 1 else None
+        if self.c.embedder is not None:
+            vector = self.c.embedder.embed([query])[0]
+            r.hits = repo.search_chunks(vector, k=cfg.materials_k, course_id=single)
+        if not r.hits:
+            r.hits = repo.text_search_chunks(query, k=cfg.materials_k, course_id=single)
+        return r
 
     def system_prompt(self, cfg: AgentConfig) -> str:
         now = datetime.now(UTC).astimezone()
@@ -166,6 +218,8 @@ class AgentService:
             " com [n] logo após a afirmação. Se a resposta não estiver nos materiais, diga isso claramente"
             " e, se ajudar, complemente com conhecimento geral sinalizado como tal.",
             "Nunca invente notas, prazos ou conteúdos de aula: use apenas os dados fornecidos.",
+            "Quando houver <linha_do_tempo>, use-a para saber o que é mais recente; datas com ~ são aproximadas"
+            " (diga isso ao citar). Se o pedido for sobre um período, priorize os materiais desse período.",
             f"Hoje é {now:%A, %d/%m/%Y}.",
         ]
         if cfg.use_academic and (academic := self.academic_context()):
@@ -175,28 +229,48 @@ class AgentService:
         return "\n\n".join(parts)
 
     @staticmethod
-    def _with_materials(question: str, hits: list[ChunkHit]) -> str:
-        if not hits:
-            return question
-        blocks = []
-        for n, h in enumerate(hits, 1):
-            head = " › ".join(x for x in (h.course, h.document_title, h.locator) if x)
-            blocks.append(f'<trecho n="{n}" fonte="{head}">\n{h.content[:SNIPPET_CHARS]}\n</trecho>')
-        return f"<materiais>\n{chr(10).join(blocks)}\n</materiais>\n\n{question}"
+    def _with_materials(question: str, r: Retrieval) -> str:
+        parts: list[str] = []
+        if r.intent.active or r.course_names:
+            entries = r.focus or sorted(r.timeline.values(), key=lambda e: (e.course, e.rank))
+            listed = [e for e in entries if e.rank <= TIMELINE_ROWS][: TIMELINE_ROWS * 3]
+            if listed:
+                rows = "\n".join(
+                    f"- {e.course} › {e.title} (seção “{e.module}”) — {e.label()} · nº {e.rank} mais recente"
+                    for e in listed
+                )
+                parts.append(
+                    f'<linha_do_tempo pedido="{r.intent.label or "geral"}">\n'
+                    "Materiais do mais recente ao mais antigo. Datas com ~ são estimadas pela ordem de publicação"
+                    f" no Moodle.\n{rows}\n</linha_do_tempo>"
+                )
+        if r.hits:
+            blocks = []
+            for n, h in enumerate(r.hits, 1):
+                entry = r.timeline.get(h.item_id)
+                when = f" · {entry.label()}" if entry else ""
+                head = " › ".join(x for x in (h.course, h.document_title, h.locator) if x) + when
+                blocks.append(f'<trecho n="{n}" fonte="{head}">\n{h.content[:SNIPPET_CHARS]}\n</trecho>')
+            parts.append(f"<materiais>\n{chr(10).join(blocks)}\n</materiais>")
+        return "\n\n".join([*parts, question]) if parts else question
 
     @staticmethod
-    def _sources(hits: list[ChunkHit]) -> list[dict[str, Any]]:
-        return [
-            {
-                "n": n,
-                "item_id": h.item_id,
-                "course": h.course,
-                "title": h.document_title,
-                "locator": h.locator,
-                "path": h.document_path,
-            }
-            for n, h in enumerate(hits, 1)
-        ]
+    def _sources(r: Retrieval) -> list[dict[str, Any]]:
+        out = []
+        for n, h in enumerate(r.hits, 1):
+            entry = r.timeline.get(h.item_id)
+            out.append(
+                {
+                    "n": n,
+                    "item_id": h.item_id,
+                    "course": h.course,
+                    "title": h.document_title,
+                    "locator": h.locator,
+                    "path": h.document_path,
+                    "date": entry.label() if entry else None,
+                }
+            )
+        return out
 
     # ------------------------------------------------------------------ conversa
 
@@ -219,8 +293,8 @@ class AgentService:
         try:
             spec, model = self.resolve(cfg)
             provider = spec.id
-            hits = self.retrieve(text, cfg, course_id)
-            sources = self._sources(hits)
+            found = self.retrieve(text, cfg, course_id)
+            sources = self._sources(found)
             yield {
                 "type": "meta",
                 "conversation_id": conv.id,
@@ -232,10 +306,11 @@ class AgentService:
                 "model": model,
                 "model_label": model_label(model),
                 "sources": sources,
+                "focus": found.describe(),
             }
             client = self.client(cfg)
             turns = [ChatMessage(m.role, m.content) for m in history[-HISTORY_TURNS:]]  # type: ignore[arg-type]
-            turns.append(ChatMessage("user", self._with_materials(text, hits)))
+            turns.append(ChatMessage("user", self._with_materials(text, found)))
             for piece in client.stream(self.system_prompt(cfg), turns):
                 answer.append(piece)
                 yield {"type": "delta", "text": piece}
