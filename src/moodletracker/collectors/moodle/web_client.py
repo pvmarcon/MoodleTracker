@@ -32,6 +32,7 @@ from bs4.element import Tag
 
 from moodletracker.brain.writer import safe_name
 from moodletracker.collectors.moodle.client import MoodleAuthError, redact
+from moodletracker.collectors.moodle.external import fetch_external
 from moodletracker.collectors.moodle.protocol import MoodleCourse, MoodleResource, MoodleSite
 from moodletracker.errors import CollectorError
 from moodletracker.logs import get_logger
@@ -84,6 +85,7 @@ class MoodleWebClient:
         cache_dir: Path | None = None,
         timeout_s: float = 60,
         request_delay_ms: int = 0,
+        external_refresh_s: float = 6 * 3600,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         if not (username and password):
@@ -92,6 +94,7 @@ class MoodleWebClient:
         self._username, self._password = username, password
         self.cache_dir = cache_dir
         self._delay = request_delay_ms / 1000
+        self._external_refresh_s = external_refresh_s
         self._http = httpx.Client(
             timeout=timeout_s,
             transport=transport,
@@ -387,6 +390,14 @@ class MoodleWebClient:
                 file_url=self._with(view_url, redirect="1"),
                 filename_known=False,
             )
+        elif modtype == "url" and view_url:
+            yield MoodleResource(
+                **base,
+                filename=f"{name}.html",
+                file_url=self._with(view_url, redirect="1"),
+                filename_known=False,
+                description_html=str(description) if description else None,
+            )
         elif modtype == "folder" and view_url:
             yield from self._folder_files(base, view_url)
         elif modtype in _VIEW_PAGE_TYPES and view_url:
@@ -439,6 +450,16 @@ class MoodleWebClient:
             return dest
         if not resource.file_url:
             raise CollectorError(f"Recurso sem URL: {resource.filename}")
+        if resource.module_type == "url":
+            external = self._resolve_external(resource.file_url)
+            return fetch_external(
+                self._http,
+                external,
+                dest.parent,
+                resource.module_name,
+                description=resource.description_html or "",
+                refresh_s=self._external_refresh_s,
+            )
 
         resolved_path = dest.parent / RESOLVED_FILE
         target = dest
@@ -494,6 +515,27 @@ class MoodleWebClient:
             if target != final and target.exists():
                 target.unlink()
         return final
+
+    def _resolve_external(self, view_url: str) -> str:
+        """URL externa de um módulo URL: o ``redirect=1`` do Moodle aponta para ela (ou a página a exibe)."""
+        for _ in range(2):
+            resp = self._request("GET", view_url, follow_redirects=False)
+            location = resp.headers.get("location")
+            if resp.is_redirect and location:
+                target: str = urljoin(view_url, str(location))
+                if "/login/index.php" in target:
+                    self.login()
+                    continue
+                if not target.startswith(self.base_url):
+                    return target
+                resp = self._get(target)
+            soup = BeautifulSoup(resp.text, "html.parser")
+            for el in soup.select(".urlworkaround a[href], #region-main a[href], iframe[src], object[data]"):
+                href = str(el.get("href") or el.get("src") or el.get("data") or "")
+                if href.startswith("http") and not href.startswith(self.base_url):
+                    return href
+            break
+        raise CollectorError("Não encontrei o endereço do link externo na página do Moodle")
 
     @staticmethod
     def _conditional_headers(target: Path) -> dict[str, str]:

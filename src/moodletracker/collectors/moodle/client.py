@@ -16,6 +16,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 
+from moodletracker.collectors.moodle.external import fetch_external
 from moodletracker.collectors.moodle.protocol import MoodleCourse, MoodleResource, MoodleSite
 from moodletracker.errors import CollectorError
 from moodletracker.logs import get_logger
@@ -90,9 +91,11 @@ class MoodleWSClient:
         cache_dir: Path | None = None,
         timeout_s: float = 60,
         request_delay_ms: int = 0,
+        external_refresh_s: float = 6 * 3600,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
+        self._external_refresh_s = external_refresh_s
         self._username, self._password, self._static_token = username, password, token
         self.service = service
         self.cache_dir = cache_dir
@@ -277,6 +280,18 @@ class MoodleWSClient:
                     due_at=due,
                 )
             return
+        if modname == "url":
+            link = next((c.get("fileurl") for c in mod.get("contents", []) or [] if c.get("type") == "url"), None)
+            if link:
+                yield MoodleResource(
+                    **base,
+                    filename=f"{base['module_name']}.html",
+                    file_url=str(link),
+                    filename_known=False,
+                    description_html=(mod.get("description") or None),
+                    due_at=due,
+                )
+                return
         if modname == "page" and files:
             main = next((f for f in files if f["filename"].lower().endswith((".html", ".htm"))), None)
             if main:
@@ -324,6 +339,15 @@ class MoodleWSClient:
     def download(self, resource: MoodleResource, dest: Path) -> Path:
         """Grava o recurso em ``dest`` (atômico). Conteúdo sintetizado é escrito direto."""
         dest.parent.mkdir(parents=True, exist_ok=True)
+        if resource.module_type == "url" and resource.file_url:
+            return fetch_external(
+                self._http,
+                resource.file_url,
+                dest.parent,
+                resource.module_name,
+                description=resource.description_html or "",
+                refresh_s=self._external_refresh_s,
+            )
         fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=".dl-")
         try:
             with os.fdopen(fd, "wb") as fh:

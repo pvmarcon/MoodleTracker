@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     moodle_request_delay_ms: int = Field(
         default=150, ge=0, description="Pausa entre requisições (gentileza com o servidor)"
     )
+    moodle_external_refresh_hours: float = Field(
+        default=6, ge=0, description="Intervalo mínimo para reexportar links externos (Google Slides/Docs/Drive)"
+    )
 
     # --- Agendamento -----------------------------------------------------------
     scheduler_enabled: bool = True

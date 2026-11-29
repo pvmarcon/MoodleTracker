@@ -14,6 +14,8 @@ from moodletracker.devtools.samples import make_pdf, make_pptx
 BASE = "https://moodle.exemplo.edu.br"
 USER, PASSWORD = "2200000", "senha-certa"
 SESSKEY = "SK123abc"
+SLIDES_PUBLIC = "1PublicDeckAbCdEfGhIjKlMnOpQrStUv"
+SLIDES_PRIVATE = "1PrivateDeckAbCdEfGhIjKlMnOpQrStU"
 
 
 def _page(body: str, title: str = "Moodle Exemplo") -> str:
@@ -58,6 +60,7 @@ class FakeMoodleWeb:
     ajax_fails: bool = False
     sso: bool = False
     ws_blocked: bool = True
+    google_exports: int = 0
 
     @classmethod
     def build(cls, tmp: Path) -> FakeMoodleWeb:
@@ -83,6 +86,16 @@ class FakeMoodleWeb:
         url = urlsplit(str(req.url))
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         path = unquote(url.path)
+
+        if url.netloc == "docs.google.com":
+            if path == f"/presentation/d/{SLIDES_PUBLIC}/export/pptx":
+                self.google_exports += 1
+                ctype = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                return httpx.Response(200, content=self.pptx, headers={"content-type": ctype})
+            # restrito: o Google responde com a página de login
+            return httpx.Response(
+                200, text="<html>Fazer login - Contas do Google</html>", headers={"content-type": "text/html"}
+            )
 
         if path in {"/webservice/rest/server.php", "/login/token.php"}:
             if self.ws_blocked:
@@ -157,6 +170,18 @@ class FakeMoodleWeb:
         if path == "/pluginfile.php/9/mod_resource/content/2/slides.pptx":
             self.downloads.append(path)
             return httpx.Response(200, content=self.pptx, headers={"content-type": "application/vnd.ms-powerpoint"})
+        if path == "/mod/url/view.php":
+            links = {
+                "505": "https://www.youtube.com/watch?v=abc",
+                "508": f"https://docs.google.com/presentation/d/{SLIDES_PUBLIC}/edit?usp=sharing",
+                "509": f"https://docs.google.com/presentation/d/{SLIDES_PRIVATE}/edit",
+            }
+            if q.get("redirect") == "1" and q["id"] != "509":
+                return httpx.Response(303, headers={"location": links[q["id"]]})
+            # 509: exibição "embutida" — o link aparece dentro da página
+            return httpx.Response(
+                200, text=_page(f'<div class="urlworkaround"><a href="{links[q["id"]]}">abrir</a></div>')
+            )
         if path == "/mod/folder/view.php":
             files = (
                 f'<a href="{BASE}/pluginfile.php/10/mod_folder/content/0/notas%20de%20aula.html?forcedownload=1">notas</a>'
@@ -205,7 +230,15 @@ class FakeMoodleWeb:
                     extra='<div class="contentwithoutlink"><p>Leiam o capítulo 2 antes da aula.</p></div>',
                 )
                 + _activity(505, "url", "Vídeo", href=f"{BASE}/mod/url/view.php?id=505")
-                + _activity(506, "page", "Plano de ensino", href=f"{BASE}/mod/page/view.php?id=506"),
+                + _activity(506, "page", "Plano de ensino", href=f"{BASE}/mod/page/view.php?id=506")
+                + _activity(508, "url", "Slides aula 2 (Google)", href=f"{BASE}/mod/url/view.php?id=508")
+                + _activity(
+                    509,
+                    "url",
+                    "Slides restritos",
+                    href=f"{BASE}/mod/url/view.php?id=509",
+                    extra='<div class="activity-description"><p>Material da semana 3.</p></div>',
+                ),
             )
             return f'<ul class="topics">{general}{aula}</ul>'
         # 202: formato "uma seção por página"

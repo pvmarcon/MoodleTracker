@@ -147,6 +147,7 @@ COURSES: dict[int, list[dict[str, object]]] = {
                     "modname": "url",
                     "name": "Vídeo externo",
                     "uservisible": True,
+                    "description": "<p>Assista antes da aula.</p>",
                     "contents": [{"type": "url", "fileurl": "https://youtu.be/x"}],
                 },
                 {

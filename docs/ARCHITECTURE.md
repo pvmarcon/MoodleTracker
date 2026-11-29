@@ -228,6 +228,10 @@ Implementado em `collectors/moodle/client.py` (`MoodleWSClient`) e `collectors/m
   - **Tarefa, questionário e página**: a região principal da página de visualização (descrição e prazos), sem formulários.
   - **Rótulos e atividades com descrição**: HTML sintetizado.
 - **Cache**: GET condicional (`ETag`/`If-Modified-Since`). O nome real de cada recurso é memorizado em `.resolved.json`.
+- **Links externos** (`external.py`, ambos os modos): o módulo URL é resolvido pelo redirect do Moodle ou pelo link na página.
+  Google Slides vira `.pptx` (`/export/pptx`), Docs vira PDF, Drive vira download (nome via `Content-Disposition`), e Sheets e outros sites viram uma página
+  de link. Um arquivo não público (o Google pede login) vira uma página de link com aviso. A reexportação é limitada por
+  `MT_MOODLE_EXTERNAL_REFRESH_HOURS`, e os cookies do Moodle nunca são enviados a outros domínios.
 - **Modo auto** (`factory.AutoMoodleClient`): tenta Web Services e cai para web em `servicenotavailable`,
   `enablewsdescription` ou `accessexception`. Senha errada **não** dispara o fallback.
 

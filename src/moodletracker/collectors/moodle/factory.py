@@ -80,6 +80,7 @@ def build_moodle_client(settings: Settings) -> MoodleClient:
             cache_dir=settings.moodle_cache_dir,
             timeout_s=settings.moodle_timeout_s,
             request_delay_ms=settings.moodle_request_delay_ms,
+            external_refresh_s=settings.moodle_external_refresh_hours * 3600,
         )
 
     def web() -> MoodleWebClient:
@@ -90,6 +91,7 @@ def build_moodle_client(settings: Settings) -> MoodleClient:
             cache_dir=settings.moodle_cache_dir,
             timeout_s=settings.moodle_timeout_s,
             request_delay_ms=settings.moodle_request_delay_ms,
+            external_refresh_s=settings.moodle_external_refresh_hours * 3600,
         )
 
     match settings.moodle_mode:

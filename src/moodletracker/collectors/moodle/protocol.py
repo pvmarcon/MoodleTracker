@@ -53,6 +53,7 @@ class MoodleResource(BaseModel):
     time_modified: datetime | None = None
     due_at: datetime | None = None
     view_url: str | None = None
+    description_html: str | None = Field(default=None, description="Descrição do módulo (usada em links externos)")
     filename_known: bool = Field(
         default=True, description="False quando o nome/extensão real só é conhecido após o download (modo web)"
     )

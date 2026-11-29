@@ -82,8 +82,11 @@ def test_collector_maps_sections_modules_and_activities(moodle: FakeMoodle, tmp_
         "moodle/101/10/normalizacao.pdf",
         "moodle/101/11/indices.pptx",
         "moodle/101/14/Lista 1 - Formas normais.html",
+        "moodle/101/13/Vídeo externo.html",
         "moodle/102/12/Plano de ensino.html",
     }
+    video = items["moodle/101/13/Vídeo externo.html"].local_path.read_text()
+    assert "https://youtu.be/x" in video and "Assista antes da aula" in video
     pdf = items["moodle/101/10/normalizacao.pdf"]
     assert (pdf.course, pdf.module, pdf.title, pdf.item_type) == (
         "Banco de Dados",
@@ -137,7 +140,7 @@ def test_pipeline_with_moodle_collector(moodle: FakeMoodle, tmp_path: Path, clea
             _client(moodle, tmp_path), cache_dir=tmp_path / "cache", extensions=EXT, max_bytes=10**8
         )
         report = container.pipeline(collector).run(RunTrigger.SCHEDULER)
-        assert report.discovered == {"new": 4} and report.processed == 4 and report.failed == 0
+        assert report.discovered == {"new": 5} and report.processed == 5 and report.failed == 0
         items = container.repo.list_items(ItemFilters()).items
         assert {i.status for i in items} == {ItemStatus.COMPLETED}
         assign = next(i for i in items if i.extra.get("moodle_module_type") == "assign")
@@ -147,6 +150,6 @@ def test_pipeline_with_moodle_collector(moodle: FakeMoodle, tmp_path: Path, clea
         assert "course: Banco de Dados" in body and "Vencimento:" in body
 
         again = container.pipeline(collector).run(RunTrigger.SCHEDULER)
-        assert again.discovered == {"unchanged": 4}
+        assert again.discovered == {"unchanged": 5}
     finally:
         container.close()

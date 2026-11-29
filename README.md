@@ -48,6 +48,10 @@ moodletracker moodle debug <id>         # (modo web) salva o HTML da disciplina 
 moodletracker run                       # baixa, gera os .md e indexa
 ```
 
+Links externos postados como *URL* também entram. **Google Slides** é exportado como `.pptx`, **Google Docs** como PDF e
+**arquivos do Google Drive** são baixados. Isso exige compartilhamento "qualquer pessoa com o link"; se não houver, o item vira uma
+página com o link e um aviso. Outros links, como YouTube e sites, viram um `.md` com o endereço e a descrição.
+
 Ele cobre arquivos de *Recurso* e *Pasta*, *Páginas* e atividades (tarefas, questionários, fóruns com descrição), que viram um `.md` com descrição e prazos. Os prazos ficam em `items.metadata.due_at`.
 Cada seção do curso vira um módulo/aula. A senha só é usada para obter o token, que fica em `data/cache/moodle/token.json` (permissão 600) e é renovado automaticamente.
 
