@@ -8,9 +8,10 @@ from __future__ import annotations
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class CollectorAdapter(StrEnum):
@@ -38,7 +39,8 @@ class Settings(BaseSettings):
     # --- Coleta ----------------------------------------------------------------
     collector_adapter: CollectorAdapter = CollectorAdapter.LOCAL_FOLDER
     inbox_dir: Path = Path("data/inbox")
-    supported_extensions: tuple[str, ...] = (".pdf", ".pptx", ".html", ".htm")
+    # NoDecode: aceita "pdf,pptx,html" no .env (sem exigir JSON); o validador abaixo normaliza.
+    supported_extensions: Annotated[tuple[str, ...], NoDecode] = (".pdf", ".pptx", ".html", ".htm")
     max_file_mb: float = Field(default=100, gt=0)
 
     # --- Second Brain ----------------------------------------------------------
@@ -70,7 +72,9 @@ class Settings(BaseSettings):
     )
     moodle_service: str = "moodle_mobile_app"
     moodle_cache_dir: Path = Path("data/cache/moodle")
-    moodle_course_ids: tuple[int, ...] = Field(default=(), description="Vazio = todas as disciplinas matriculadas")
+    moodle_course_ids: Annotated[tuple[int, ...], NoDecode] = Field(
+        default=(), description="Vazio = todas as disciplinas matriculadas"
+    )
     moodle_timeout_s: float = Field(default=60, gt=0)
     moodle_request_delay_ms: int = Field(
         default=150, ge=0, description="Pausa entre requisições (gentileza com o servidor)"
@@ -91,8 +95,9 @@ class Settings(BaseSettings):
     @field_validator("supported_extensions", mode="before")
     @classmethod
     def _split_extensions(cls, v: object) -> object:
-        if isinstance(v, str):
-            return tuple(f".{e.strip().lstrip('.').lower()}" for e in v.split(",") if e.strip())
+        items = v.split(",") if isinstance(v, str) else v
+        if isinstance(items, list | tuple):
+            return tuple(f".{str(e).strip().lstrip('.').lower()}" for e in items if str(e).strip())
         return v
 
     @field_validator("moodle_course_ids", mode="before")
@@ -100,6 +105,8 @@ class Settings(BaseSettings):
     def _split_ids(cls, v: object) -> object:
         if isinstance(v, str):
             return tuple(int(x) for x in v.replace(";", ",").split(",") if x.strip())
+        if isinstance(v, int):
+            return (v,)
         return v
 
     @field_validator("moodle_base_url")

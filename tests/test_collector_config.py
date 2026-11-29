@@ -61,3 +61,33 @@ def test_build_collector_moodle(make_settings, tmp_path: Path) -> None:  # type:
     )
     collector = build_collector(s)
     assert isinstance(collector, MoodleCollector) and collector.name == "moodle"
+
+
+def test_settings_from_real_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Regressão: listas separadas por vírgula no .env não podem exigir JSON."""
+    for key in ("MT_SUPPORTED_EXTENSIONS", "MT_MOODLE_COURSE_IDS"):
+        monkeypatch.delenv(key, raising=False)
+    env = tmp_path / ".env"
+    env.write_text(
+        "MT_SUPPORTED_EXTENSIONS=pdf,pptx,html,htm\n"
+        "MT_MOODLE_COURSE_IDS=101, 202\n"
+        "MT_COLLECTOR_ADAPTER=moodle\n"
+        "MT_MOODLE_BASE_URL=https://moodle.exemplo.edu.br/\n"
+        "MT_MOODLE_USERNAME=aluno\n"
+        "MT_MOODLE_PASSWORD=segredo\n",
+        encoding="utf-8",
+    )
+    s = Settings(_env_file=env)  # type: ignore[call-arg]
+    assert s.supported_extensions == (".pdf", ".pptx", ".html", ".htm")
+    assert s.moodle_course_ids == (101, 202)
+    assert s.moodle_base_url == "https://moodle.exemplo.edu.br"
+
+    env.write_text("MT_MOODLE_COURSE_IDS=\n", encoding="utf-8")
+    assert Settings(_env_file=env).moodle_course_ids == ()  # type: ignore[call-arg]
+
+
+def test_env_example_is_loadable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O .env.example publicado precisa carregar sem erro (é o ponto de partida de quem instala)."""
+    example = Path(__file__).resolve().parents[1] / ".env.example"
+    s = Settings(_env_file=example)  # type: ignore[call-arg]
+    assert s.supported_extensions == (".pdf", ".pptx", ".html", ".htm")

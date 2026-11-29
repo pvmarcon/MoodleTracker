@@ -1,6 +1,6 @@
 # Gerado a partir de pyproject.toml (dependências de runtime). Dev: pip install -e ".[dev]"
 pydantic>=2.9
-pydantic-settings>=2.6
+pydantic-settings>=2.7
 sqlalchemy>=2.1
 psycopg[binary]>=3.2
 pgvector>=0.3.6
