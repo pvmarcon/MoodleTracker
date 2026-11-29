@@ -16,6 +16,7 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
+from moodletracker.academic.parsing import grades_table_to_html
 from moodletracker.collectors.moodle.external import fetch_external
 from moodletracker.collectors.moodle.protocol import MoodleCourse, MoodleResource, MoodleSite
 from moodletracker.errors import CollectorError
@@ -335,6 +336,30 @@ class MoodleWSClient:
             f"{'<h2>Datas</h2><ul>' + rows + '</ul>' if rows else ''}"
             f"{'<h2>Descrição</h2>' + description if description else ''}{link}</main></body></html>"
         )
+
+    # ------------------------------------------------------------------ painel acadêmico
+
+    def grade_report_html(self, course_id: int) -> str:
+        data = self.call("gradereport_user_get_grades_table", courseid=course_id, userid=self.site_info().userid)
+        tables = (data or {}).get("tables") or []
+        return grades_table_to_html(tables[0].get("tabledata", []) if tables else [])
+
+    def action_events(self, days_back: int, days_ahead: int) -> list[dict[str, object]]:
+        now = int(time.time())
+        params: dict[str, Any] = {
+            "timesortfrom": now - days_back * 86400,
+            "timesortto": now + days_ahead * 86400,
+            "limitnum": 50,
+        }
+        events: list[dict[str, object]] = []
+        for _ in range(20):
+            data = self.call("core_calendar_get_action_events_by_timesort", **params) or {}
+            page = list(data.get("events") or [])
+            events += page
+            if len(page) < params["limitnum"] or not data.get("lastid"):
+                break
+            params["aftereventid"] = data["lastid"]
+        return events
 
     def download(self, resource: MoodleResource, dest: Path) -> Path:
         """Grava o recurso em ``dest`` (atômico). Conteúdo sintetizado é escrito direto."""

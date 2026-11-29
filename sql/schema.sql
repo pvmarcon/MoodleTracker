@@ -38,6 +38,70 @@ CREATE TABLE schema_info (
 	PRIMARY KEY (key)
 );
 
+CREATE TABLE activity_status (
+	id BIGSERIAL NOT NULL, 
+	course_id INTEGER NOT NULL, 
+	module_id INTEGER NOT NULL, 
+	module_type VARCHAR(32) NOT NULL, 
+	name TEXT NOT NULL, 
+	state VARCHAR(24) NOT NULL, 
+	submission TEXT, 
+	grading TEXT, 
+	due_text TEXT, 
+	time_remaining TEXT, 
+	grade_text TEXT, 
+	overdue BOOLEAN DEFAULT 'false' NOT NULL, 
+	url TEXT, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_activity_status_course_module UNIQUE (course_id, module_id), 
+	FOREIGN KEY(course_id) REFERENCES courses (id) ON DELETE CASCADE
+);
+
+CREATE TABLE deadlines (
+	id BIGSERIAL NOT NULL, 
+	external_id BIGINT NOT NULL, 
+	course_id INTEGER, 
+	module_type VARCHAR(32), 
+	module_id INTEGER, 
+	name TEXT NOT NULL, 
+	due_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	action TEXT, 
+	actionable BOOLEAN DEFAULT 'true' NOT NULL, 
+	url TEXT, 
+	completed_at TIMESTAMP WITH TIME ZONE, 
+	first_seen_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	last_seen_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	PRIMARY KEY (id), 
+	UNIQUE (external_id), 
+	FOREIGN KEY(course_id) REFERENCES courses (id) ON DELETE SET NULL
+);
+CREATE INDEX ix_deadlines_course_id ON deadlines (course_id);
+CREATE INDEX ix_deadlines_due_at ON deadlines (due_at);
+
+CREATE TABLE grade_items (
+	id BIGSERIAL NOT NULL, 
+	course_id INTEGER NOT NULL, 
+	position INTEGER NOT NULL, 
+	name TEXT NOT NULL, 
+	module_type VARCHAR(32), 
+	module_id INTEGER, 
+	is_total BOOLEAN DEFAULT 'false' NOT NULL, 
+	weight FLOAT, 
+	grade FLOAT, 
+	grade_min FLOAT, 
+	grade_max FLOAT, 
+	percentage FLOAT, 
+	contribution FLOAT, 
+	grade_text TEXT DEFAULT '' NOT NULL, 
+	feedback TEXT, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	PRIMARY KEY (id), 
+	CONSTRAINT uq_grade_items_course_position UNIQUE (course_id, position), 
+	FOREIGN KEY(course_id) REFERENCES courses (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_grade_items_course_id ON grade_items (course_id);
+
 CREATE TABLE items (
 	id BIGSERIAL NOT NULL, 
 	course_id INTEGER NOT NULL, 
@@ -133,4 +197,4 @@ CREATE INDEX ix_chunks_item_id ON chunks (item_id);
 
 ALTER TABLE chunks ALTER COLUMN embedding TYPE vector(768);
 CREATE INDEX IF NOT EXISTS ix_chunks_embedding_hnsw ON chunks USING hnsw (embedding vector_cosine_ops);
-INSERT INTO schema_info (key, value) VALUES ('embedding_dim', '768'), ('schema_version', '1') ON CONFLICT DO NOTHING;
+INSERT INTO schema_info (key, value) VALUES ('embedding_dim', '768'), ('schema_version', '2') ON CONFLICT DO NOTHING;

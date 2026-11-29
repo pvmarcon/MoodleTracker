@@ -128,6 +128,7 @@ async function render() {
   try {
     if (view === "items") await renderItems(params);
     else if (view === "runs") await renderRuns();
+    else if (view === "academic") await renderAcademic();
     else await renderDashboard();
   } catch (e) {
     $("#view").innerHTML = `<div class="panel"><div class="empty">Erro ao carregar: ${esc(e.message)}</div></div>`;
@@ -181,7 +182,7 @@ function itemRow(it, { compact = false } = {}) {
 }
 
 function eventRow(e, fresh) {
-  const title = e.item_title ? `${e.course_name ? e.course_name + " › " : ""}${e.item_title}` : "pipeline";
+  const title = e.item_title ? `${e.course_name ? e.course_name + " › " : ""}${e.item_title}` : (e.data && e.data.course) || "pipeline";
   return `<div class="ev ${esc(e.level)} ${esc(e.kind)} ${fresh ? "fresh" : ""}" data-item="${e.item_id ?? ""}">
     <div class="bar"></div>
     <div><div class="m">${esc(e.message)}</div><div class="s">${esc(title)}${e.stage ? ` · ${STAGE_LABEL[e.stage]}` : ""}</div></div>
@@ -294,6 +295,132 @@ async function renderRuns() {
       }).join("")}</tbody></table>` : '<div class="empty">Nenhuma execução ainda.</div>'}</section>`;
 }
 
+// ------------------------------------------------------------------ acadêmico
+const STANDING = {
+  aprovado: ["Aprovado", "green"], em_andamento: ["Em andamento", "blue"], em_risco: ["Em risco", "yellow"],
+  reprovado: ["Sem chance", "red"], sem_notas: ["Sem notas", "gray"],
+};
+const SUBMISSION = {
+  graded: ["Avaliado", "green"], submitted: ["Enviado", "blue"], draft: ["Rascunho", "yellow"],
+  not_submitted: ["Não enviado", "red"], unknown: ["—", "gray"],
+};
+/** "reprovado" com tudo avaliado = abaixo da média (pode haver recuperação); com itens restantes = impossível. */
+const standingLabel = (st) => (st.status === "reprovado" && (st.graded_weight ?? 0) >= 0.999 ? ["Abaixo da média", "red"] : STANDING[st.status] || [st.status, ""]);
+const fmtN = (n, d = 1) => (n == null ? "—" : Number(n).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: 2 }));
+const pct = (f) => (f == null ? "—" : `${Math.round(f * 100)}%`);
+
+function dueBadge(iso) {
+  const ms = new Date(iso) - Date.now();
+  const h = ms / 3600000;
+  if (h < 0) {
+    const d = Math.ceil(-h / 24);
+    return badge([d <= 1 ? "Atrasada" : `Atrasada ${d}d`, "red"]);
+  }
+  if (h < 24) return badge([`${Math.max(1, Math.round(h))}h`, "red"]);
+  if (h < 72) return badge([`${Math.round(h / 24)}d`, "yellow"]);
+  return badge([`${Math.round(h / 24)}d`, "gray"]);
+}
+
+function gradeBar(value, scale, passing) {
+  if (value == null) return '<span class="muted">—</span>';
+  const w = Math.max(0, Math.min(100, (value / scale) * 100));
+  const p = (passing / scale) * 100;
+  const color = value >= passing ? "var(--green)" : "var(--blue)";
+  return `<div class="grade-bar"><div class="track"><div class="fill" style="width:${w}%;background:${color}"></div><div class="pass" style="left:${p}%"></div></div><span class="val">${fmtN(value)}</span></div>`;
+}
+
+function deadlineRow(d) {
+  const when = new Date(d.due_at).toLocaleString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return `<div class="deadline" ${d.course_id ? `data-course="${d.course_id}"` : ""}>
+    <div class="n" title="${esc(d.name)}">${esc(d.name)}</div>
+    <div class="right">${d.completed_at ? badge(["Concluída", "green"]) : dueBadge(d.due_at)}${d.url ? `<a class="go" href="${esc(d.url)}" target="_blank" rel="noopener" data-external>abrir ↗</a>` : ""}</div>
+    <div class="c">${esc(d.course_name || "")} · ${esc(when)}${d.action ? ` · ${esc(d.action)}` : ""}</div>
+  </div>`;
+}
+
+async function renderAcademic() {
+  await refreshShared();
+  const a = await api("/api/academic");
+  const s = a.summary;
+  const cards = [
+    ["Pendências", s.pending, "na linha do tempo do Moodle", "blue"],
+    ["Atrasadas", s.overdue, "prazo já passou", s.overdue ? "red" : ""],
+    ["Próximos 7 dias", s.due_7d, "entregas a vencer", s.due_7d ? "yellow" : ""],
+    ["Média geral", s.average == null ? "—" : fmtN(s.average), `parcial · aprovação ${fmtN(a.passing_grade, 0)}/${fmtN(a.grade_scale, 0)}`, "green"],
+    ["Em risco", s.at_risk, "disciplinas", s.at_risk ? "red" : ""],
+  ];
+  const rows = a.courses.map((c) => {
+    const st = c.standing;
+    const label = standingLabel(st);
+    const needed = st.status === "aprovado" ? '<span class="muted">garantido</span>'
+      : st.needed_average == null ? '<span class="muted">—</span>'
+      : `<span class="num" style="color:${st.status === "reprovado" ? "var(--red)" : st.status === "em_risco" ? "var(--yellow)" : "inherit"}">${fmtN(st.needed_average)}</span>`;
+    return `<tr class="row" data-course="${c.course_id}">
+      <td class="title-cell"><div class="t1">${esc(c.name)}</div><div class="t2">${c.graded_items}/${c.total_items} itens avaliados${st.moodle_total ? ` · total Moodle ${esc(st.moodle_total)}` : ""}</div></td>
+      <td>${gradeBar(st.current, a.grade_scale, a.passing_grade)}</td>
+      <td class="num hide-sm">${pct(st.graded_weight)}</td>
+      <td class="num hide-sm">${fmtN(st.partial_average)}</td>
+      <td>${needed}</td>
+      <td>${badge(label)}</td>
+      <td class="num">${c.pending ? `${c.pending}${c.overdue ? ` <span style="color:var(--red)">(${c.overdue}!)</span>` : ""}` : '<span class="muted">0</span>'}</td>
+    </tr>`;
+  }).join("");
+  $("#view").innerHTML = `
+    <div class="stats five">${cards.map(([k, v, sub, c]) => `<div class="stat ${c}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${esc(sub)}</div></div>`).join("")}</div>
+    <div class="grid-2">
+      <section class="panel">
+        <div class="panel-head"><span class="title">Disciplinas</span><span class="meta">nota atual = pontos já garantidos</span></div>
+        ${a.courses.length ? `<table class="t"><thead><tr><th>Disciplina</th><th>Nota atual</th><th class="hide-sm">Avaliado</th><th class="hide-sm">Média parcial</th><th>Precisa no restante</th><th>Situação</th><th>Pend.</th></tr></thead><tbody>${rows}</tbody></table>`
+          : '<div class="empty">Sem dados acadêmicos ainda. Eles são sincronizados a cada execução do pipeline no modo Moodle (ou rode <span class="mono">moodletracker moodle grades</span>).</div>'}
+        <div class="note">"Precisa no restante" = média mínima nas avaliações ainda sem nota para atingir ${fmtN(a.passing_grade, 0)}. Calculado pelos pesos do relatório de notas do Moodle.</div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><span class="title">Próximas entregas</span><span class="meta">${a.deadlines.length}</span></div>
+        <div class="feed">${a.deadlines.map(deadlineRow).join("") || '<div class="empty">Nada pendente 🎉</div>'}
+          ${a.recently_done.length ? `<div class="panel-head"><span class="title">Concluídas recentemente</span></div>${a.recently_done.map(deadlineRow).join("")}` : ""}
+        </div>
+      </section>
+    </div>`;
+}
+
+async function openCourseDrawer(courseId) {
+  state.drawerItem = null;
+  state.drawerSig = null;
+  const d = await api(`/api/academic/courses/${courseId}`);
+  const c = d.course, st = c.standing;
+  const grades = d.grades.filter((g) => !g.is_total);
+  const total = d.grades.find((g) => g.is_total);
+  $("#drawer-body").innerHTML = `
+    <div class="d-head">
+      <div style="flex:1;min-width:0"><h3 id="drawer-title">${esc(c.name)}</h3>
+        <div style="display:flex;gap:6px;margin-top:8px">${badge(standingLabel(st))}${c.pending ? badge([`${c.pending} pendência(s)`, c.overdue ? "red" : "yellow"]) : ""}</div></div>
+      <button class="btn btn-ghost" data-close aria-label="Fechar">✕</button>
+    </div>
+    <div class="d-sec"><dl class="kv">
+      <dt>Nota atual (garantida)</dt><dd class="num">${fmtN(st.current)}</dd>
+      <dt>Média parcial</dt><dd class="num">${fmtN(st.partial_average)} <span class="muted">nas avaliações corrigidas</span></dd>
+      <dt>Peso já avaliado</dt><dd class="num">${pct(st.graded_weight)}</dd>
+      <dt>Precisa no restante</dt><dd class="num">${st.status === "aprovado" ? "aprovação garantida" : fmtN(st.needed_average)}</dd>
+      ${total ? `<dt>Total no Moodle</dt><dd class="num">${esc(total.grade_text || "—")}</dd>` : ""}
+    </dl></div>
+    <div class="d-sec"><h2 class="section">Notas (${grades.filter((g) => g.grade_text).length}/${grades.length})</h2>
+      ${grades.length ? `<table class="t"><thead><tr><th>Item</th><th>Peso</th><th>Nota</th><th>%</th></tr></thead><tbody>
+        ${grades.map((g) => `<tr><td><div>${esc(g.name)}</div>${g.feedback ? `<div class="feedback">“${esc(g.feedback)}”</div>` : ""}</td>
+          <td class="num">${pct(g.weight)}</td><td class="num">${g.grade_text ? esc(g.grade_text) : '<span class="muted">—</span>'}${g.grade_max ? `<span class="muted"> / ${fmtN(g.grade_max, 0)}</span>` : ""}</td>
+          <td class="num">${pct(g.percentage)}</td></tr>`).join("")}</tbody></table>` : '<span class="muted">Relatório de notas vazio.</span>'}
+    </div>
+    <div class="d-sec"><h2 class="section">Tarefas</h2>
+      ${d.activities.length ? `<table class="t"><tbody>${d.activities.map((t) => `<tr><td><div>${esc(t.name)}</div><div class="muted" style="font-size:11px">${esc(t.time_remaining || t.due_text || "")}</div></td>
+        <td>${badge(SUBMISSION[t.state] || [t.state, ""])}${t.overdue && t.state === "not_submitted" ? " " + badge(["Atrasada", "red"]) : ""}</td>
+        <td class="num">${esc(t.grade_text || "")}</td><td>${t.url ? `<a href="${esc(t.url)}" target="_blank" rel="noopener" data-external>abrir ↗</a>` : ""}</td></tr>`).join("")}</tbody></table>`
+        : '<span class="muted">Nenhuma tarefa com status lido.</span>'}
+    </div>
+    <div class="d-sec"><h2 class="section">Prazos</h2>
+      <div class="panel">${d.deadlines.map(deadlineRow).join("") || '<div class="empty">Sem prazos.</div>'}</div></div>`;
+  $("#drawer").classList.add("open");
+  $("#drawer").setAttribute("aria-hidden", "false");
+}
+
 // ------------------------------------------------------------------ drawer
 async function openDrawer(id, { keepDoc = false, poll = false } = {}) {
   state.drawerItem = id;
@@ -365,6 +492,9 @@ function closeDrawer() {
 
 // ------------------------------------------------------------------ events
 document.addEventListener("click", async (e) => {
+  if (e.target.closest("[data-external]")) return; // links para o Moodle abrem normalmente
+  const course = e.target.closest("[data-course]");
+  if (course && !e.target.closest("[data-close]")) { openCourseDrawer(Number(course.dataset.course)).catch((err) => toast(`Erro: ${err.message}`)); return; }
   const t = e.target.closest("[data-item],[data-close],[data-doc],[data-review],[data-open],#reprocess,#run-now");
   if (!t) return;
   if (t.matches("[data-close]")) return closeDrawer();

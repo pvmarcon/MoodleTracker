@@ -243,6 +243,28 @@ Desenho original e fallback planejado:
 - Atividades sem arquivo (página, tarefa, URL) viram HTML sintetizado pelo `HtmlParser` com prazo e descrição.
 - Haverá limite de taxa e *backoff*. O token fica em `SecretStr` e nunca é logado.
 
+## 11b. Painel acadêmico ✅
+
+`academic/` (núcleo puro) + `db/academic_repo.py` + `AcademicSync`, que roda ao final de cada execução no modo Moodle
+e nunca derruba a coleta de materiais.
+
+| Dado | Fonte | Tabela |
+|---|---|---|
+| Notas, pesos, %, feedback e total | `/grade/report/user/index.php?id=` (web) · `gradereport_user_get_grades_table` (WS) | `grade_items` |
+| Pendências com prazo | `core_calendar_get_action_events_by_timesort` (AJAX com sesskey ou WS) | `deadlines` |
+| Status de envio/avaliação | tabela "Status do envio" das páginas de tarefa **já baixadas** (sem requisição extra) | `activity_status` |
+
+- **Projeção** (`academic/calc.py`): em gradebooks "planos", os pontos garantidos são Σ peso·desempenho e
+  `precisa = (média_mínima − garantido) / peso_restante`, arredondado para cima. Situações: aprovado, em andamento,
+  em risco (média parcial abaixo da necessária), reprovado (impossível ou abaixo da média com tudo avaliado) e sem notas.
+  Sem pesos visíveis, o cálculo usa o total do próprio Moodle.
+- **Eventos**: `grade_posted`, `deadline_new`, `deadline_done` e `assignment_graded` vão para o feed e o `NotifierHub` (gancho do Discord).
+  A primeira sincronização é silenciosa e gera um único evento-resumo.
+- **API**: `GET /api/academic` (resumo, disciplinas e prazos) e `GET /api/academic/courses/{id}` (notas, tarefas e prazos).
+- **Revalidação** (modo web): itens sem data de modificação são revisitados após `MT_MOODLE_PAGE_REFRESH_MINUTES`,
+  com GET condicional para arquivos.
+- `run`, `serve` e `worker` aplicam o schema automaticamente (`ensure_schema`). Versão atual: 2.
+
 ## 12. Discord (fase 4) 🗺️
 
 Ver `integrations/discord/README.md`. A saída será um `DiscordNotifier` registrado no `NotifierHub`. A entrada será um processo separado que consome a API HTTP (`/ask`, `/pendentes`, `/aprovar <id>`), sem acesso direto ao banco.

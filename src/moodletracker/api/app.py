@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -12,7 +13,13 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from moodletracker import __version__
+from moodletracker.academic.calc import standing as compute_standing
+from moodletracker.academic.models import StandingStatus
 from moodletracker.api.schemas import (
+    AcademicCourseDetail,
+    AcademicCourseOut,
+    AcademicOverview,
+    AcademicSummary,
     CourseOut,
     DocumentContent,
     HealthOut,
@@ -26,6 +33,7 @@ from moodletracker.api.schemas import (
 from moodletracker.brain.writer import read_markdown
 from moodletracker.config import Settings
 from moodletracker.container import Container, build_container
+from moodletracker.db.academic_repo import DeadlineRecord
 from moodletracker.db.records import EventRecord, ItemFilters
 from moodletracker.db.repository import PipelineRepository
 from moodletracker.db.schema import check_db
@@ -65,6 +73,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         try:
+            c.ensure_schema()
             check_db(c.engine, settings.embedding_dim)
         except ConfigurationError as exc:
             log.error("api.db_not_ready", error=str(exc))  # a UI mostra o erro em /api/health
@@ -191,6 +200,73 @@ def create_app(
         course_id: int | None = None,
     ) -> list[EventRecord]:
         return r.list_events(limit=limit, before_id=before_id, course_id=course_id)
+
+    # ------------------------------------------------------------------ painel acadêmico
+
+    def _academic_courses() -> tuple[list[AcademicCourseOut], list[DeadlineRecord]]:
+        grades = c.academic.grades()
+        pending = c.academic.deadlines()
+        now = datetime.now(UTC)
+        names = {co.id: co.name for co, _ in c.repo.list_courses()}
+        course_ids = sorted(set(grades) | {d.course_id for d in pending if d.course_id}, key=lambda i: names.get(i, ""))
+        out = []
+        for cid in course_ids:
+            rows = grades.get(cid, [])
+            mine = [d for d in pending if d.course_id == cid]
+            items = [r for r in rows if not r.is_total]
+            out.append(
+                AcademicCourseOut(
+                    course_id=cid,
+                    name=names.get(cid, f"Curso {cid}"),
+                    standing=compute_standing(rows, passing=settings.passing_grade, scale=settings.grade_scale),
+                    pending=len(mine),
+                    overdue=sum(1 for d in mine if d.due_at < now),
+                    next_due=min((d.due_at for d in mine if d.due_at >= now), default=None),
+                    graded_items=sum(1 for r in items if r.graded),
+                    total_items=len(items),
+                )
+            )
+        return out, pending
+
+    @app.get("/api/academic", response_model=AcademicOverview)
+    def academic_overview() -> AcademicOverview:
+        courses, pending = _academic_courses()
+        now = datetime.now(UTC)
+        partials = [co.standing.partial_average for co in courses if co.standing.partial_average is not None]
+        done = [
+            d
+            for d in c.academic.deadlines(include_completed=True)
+            if d.completed_at and d.completed_at > now - timedelta(days=14)
+        ]
+        return AcademicOverview(
+            passing_grade=settings.passing_grade,
+            grade_scale=settings.grade_scale,
+            summary=AcademicSummary(
+                pending=len(pending),
+                overdue=sum(1 for d in pending if d.due_at < now),
+                due_7d=sum(1 for d in pending if now <= d.due_at <= now + timedelta(days=7)),
+                at_risk=sum(
+                    1 for co in courses if co.standing.status in {StandingStatus.AT_RISK, StandingStatus.FAILED}
+                ),
+                average=round(sum(partials) / len(partials), 2) if partials else None,
+            ),
+            courses=courses,
+            deadlines=pending,
+            recently_done=sorted(done, key=lambda d: d.completed_at or now, reverse=True)[:20],
+        )
+
+    @app.get("/api/academic/courses/{course_id}", response_model=AcademicCourseDetail)
+    def academic_course(course_id: int) -> AcademicCourseDetail:
+        courses, _ = _academic_courses()
+        course = next((co for co in courses if co.course_id == course_id), None)
+        if course is None:
+            raise NotFoundError(f"Sem dados acadêmicos para a disciplina {course_id}")
+        return AcademicCourseDetail(
+            course=course,
+            grades=c.academic.grades(course_id).get(course_id, []),
+            activities=c.academic.activity_statuses(course_id),
+            deadlines=c.academic.deadlines(include_completed=True, course_id=course_id),
+        )
 
     @app.post("/api/pipeline/run", response_model=TriggerOut, status_code=202)
     def run_pipeline(trigger: Trigger) -> TriggerOut:

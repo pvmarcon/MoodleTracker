@@ -137,6 +137,30 @@ class PipelineRepository:
             )
         )
 
+    def ensure_course(self, name: str) -> int:
+        with self._tx() as s:
+            return self._course(s, name).id
+
+    def log_event(
+        self,
+        kind: str,
+        message: str,
+        *,
+        level: EventLevel = EventLevel.INFO,
+        data: dict[str, Any] | None = None,
+        run_id: int | None = None,
+    ) -> None:
+        """Evento sem item associado (ex.: nota lançada, nova entrega) — aparece no feed."""
+        with self._tx() as s:
+            self._event(s, kind=kind, message=message, level=level, data=data, run_id=run_id)
+
+    def items_by_module_type(self, module_type: str) -> list[ItemRecord]:
+        with self._sessions() as s:
+            rows = s.execute(
+                select(Item, Course.name).join(Course).where(Item.extra["moodle_module_type"].astext == module_type)
+            ).all()
+            return [_item_record(i, n) for i, n in rows]
+
     def register_discovered(self, raw: RawItem, run_id: int | None = None) -> tuple[int, DiscoveryOutcome]:
         """Registra/atualiza o item vindo do collector e decide se precisa (re)processar."""
         with self._tx() as s:

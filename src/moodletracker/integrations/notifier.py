@@ -25,6 +25,9 @@ class EventKind(StrEnum):
     ITEM_COMPLETED = "item_completed"
     ITEM_FAILED = "item_failed"
     RUN_FINISHED = "run_finished"
+    GRADE_POSTED = "grade_posted"
+    DEADLINE_NEW = "deadline_new"
+    DEADLINE_DONE = "deadline_done"
 
 
 class PipelineEvent(BaseModel):

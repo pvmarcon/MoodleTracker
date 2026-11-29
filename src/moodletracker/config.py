@@ -87,9 +87,19 @@ class Settings(BaseSettings):
     moodle_request_delay_ms: int = Field(
         default=150, ge=0, description="Pausa entre requisições (gentileza com o servidor)"
     )
+    moodle_page_refresh_minutes: float = Field(
+        default=15, ge=0, description="Revalidação de páginas/arquivos sem data de modificação (modo web)"
+    )
     moodle_external_refresh_hours: float = Field(
         default=6, ge=0, description="Intervalo mínimo para reexportar links externos (Google Slides/Docs/Drive)"
     )
+
+    # --- Painel acadêmico (notas, média, prazos) ---------------------------------
+    academic_enabled: bool = True
+    passing_grade: float = Field(default=6.0, gt=0, description="Média mínima para aprovação (na escala abaixo)")
+    grade_scale: float = Field(default=10.0, gt=0, description="Escala da média (ex.: 10 ou 100)")
+    deadlines_days_back: int = Field(default=14, ge=0, le=365)
+    deadlines_days_ahead: int = Field(default=180, ge=1, le=730)
 
     # --- Agendamento -----------------------------------------------------------
     scheduler_enabled: bool = True

@@ -55,6 +55,20 @@ página com o link e um aviso. Outros links, como YouTube e sites, viram um `.md
 Ele cobre arquivos de *Recurso* e *Pasta*, *Páginas* e atividades (tarefas, questionários, fóruns com descrição), que viram um `.md` com descrição e prazos. Os prazos ficam em `items.metadata.due_at`.
 Cada seção do curso vira um módulo/aula. A senha só é usada para obter o token, que fica em `data/cache/moodle/token.json` (permissão 600) e é renovado automaticamente.
 
+### Painel acadêmico (notas, média e prazos)
+
+No modo Moodle, cada execução também sincroniza:
+- as **notas** do relatório do aluno: peso, nota, porcentagem e feedback;
+- as **pendências** da linha do tempo: prazos, atrasadas e concluídas;
+- o **status de envio** das tarefas: não enviado, rascunho, enviado ou avaliado.
+
+A aba **Acadêmico** mostra, por disciplina, a nota já garantida, a média parcial e **quanto falta tirar no restante** para
+atingir `MT_PASSING_GRADE` (padrão 6/10). "Nota lançada", "nova entrega" e "pendência concluída" aparecem no feed.
+
+```bash
+moodletracker moodle grades   # sincroniza só notas/prazos e imprime o resumo no terminal
+```
+
 ### Embeddings (opcional)
 
 Sem configuração, o pipeline para no estágio **chunks**. Para gerar vetores com Ollama local:

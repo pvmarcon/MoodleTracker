@@ -7,6 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from moodletracker.academic.models import CourseStanding, GradeRow
+from moodletracker.db.academic_repo import ActivityStatusRecord, DeadlineRecord
 from moodletracker.db.records import DocumentRecord, EventRecord, ItemRecord, RunRecord
 from moodletracker.domain.models import ItemStatus, ItemType, PipelineStage, ReviewStatus
 
@@ -118,3 +120,38 @@ class StatsOut(BaseModel):
     stats: dict[str, Any]
     runs: list[RunRecord]
     stages: list[str] = Field(default_factory=lambda: STAGES)
+
+
+class AcademicCourseOut(BaseModel):
+    course_id: int
+    name: str
+    standing: CourseStanding
+    pending: int
+    overdue: int
+    next_due: datetime | None
+    graded_items: int
+    total_items: int
+
+
+class AcademicSummary(BaseModel):
+    pending: int
+    overdue: int
+    due_7d: int
+    at_risk: int
+    average: float | None = Field(description="Média das médias parciais das disciplinas com nota")
+
+
+class AcademicOverview(BaseModel):
+    passing_grade: float
+    grade_scale: float
+    summary: AcademicSummary
+    courses: list[AcademicCourseOut]
+    deadlines: list[DeadlineRecord]
+    recently_done: list[DeadlineRecord]
+
+
+class AcademicCourseDetail(BaseModel):
+    course: AcademicCourseOut
+    grades: list[GradeRow]
+    activities: list[ActivityStatusRecord]
+    deadlines: list[DeadlineRecord]

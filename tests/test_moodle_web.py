@@ -79,7 +79,9 @@ def test_one_section_per_page_format(site: FakeMoodleWeb, tmp_path: Path) -> Non
 
 
 def test_collector_web_mode_end_to_end(site: FakeMoodleWeb, tmp_path: Path) -> None:
-    collector = MoodleCollector(_web(site, tmp_path), cache_dir=tmp_path / "cache", extensions=EXT, max_bytes=10**8)
+    collector = MoodleCollector(
+        _web(site, tmp_path), cache_dir=tmp_path / "cache", extensions=EXT, max_bytes=10**8, unknown_refresh_s=0
+    )
     items = {i.source_id: i for i in collector.discover()}
     assert set(items) == {
         "moodle/201/501/aula01.pdf",
@@ -198,3 +200,15 @@ def test_subsection_is_not_an_item_and_structure_report(site: FakeMoodleWeb, tmp
         for r in c._activity_resources(course, name, a)
     ]
     assert found == [("Parte A", "assign", "Tarefa A")]
+
+
+def test_unknown_modification_time_is_revalidated_after_interval(site: FakeMoodleWeb, tmp_path: Path) -> None:
+    collector = MoodleCollector(_web(site, tmp_path), cache_dir=tmp_path / "cache", extensions=EXT, max_bytes=10**8)
+    list(collector.discover())
+    pdf = "/pluginfile.php/9/mod_resource/content/1/aula01.pdf"
+    before, before_304 = site.downloads.count(pdf), site.not_modified
+    list(collector.discover())  # dentro do intervalo (15 min): nem consulta o servidor
+    assert site.downloads.count(pdf) == before and site.not_modified == before_304
+    collector.unknown_refresh_s = 0
+    list(collector.discover())  # fora do intervalo: GET condicional → 304
+    assert site.downloads.count(pdf) == before and site.not_modified > before_304

@@ -290,6 +290,29 @@ class MoodleWebClient:
 
     # ------------------------------------------------------------------ conteúdo
 
+    # ------------------------------------------------------------------ painel acadêmico
+
+    def grade_report_html(self, course_id: int) -> str:
+        return str(self._page(f"/grade/report/user/index.php?id={course_id}"))
+
+    def action_events(self, days_back: int, days_ahead: int) -> list[dict[str, object]]:
+        now = int(time.time())
+        args: dict[str, Any] = {
+            "limitnum": 50,
+            "timesortfrom": now - days_back * 86400,
+            "timesortto": now + days_ahead * 86400,
+            "limittononsuspendedevents": True,
+        }
+        events: list[dict[str, object]] = []
+        for _ in range(20):  # paginação defensiva (até 1000 eventos)
+            data = self._ajax("core_calendar_get_action_events_by_timesort", args) or {}
+            page = list(data.get("events") or [])
+            events += page
+            if len(page) < args["limitnum"] or not data.get("lastid"):
+                break
+            args["aftereventid"] = data["lastid"]
+        return events
+
     def course_html(self, course_id: int) -> str:
         """HTML bruto da página do curso (diagnóstico)."""
         return str(self._page(f"/course/view.php?id={course_id}"))

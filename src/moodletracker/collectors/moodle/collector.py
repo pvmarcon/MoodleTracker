@@ -7,6 +7,7 @@ Arquivos são baixados para um cache local (``MT_MOODLE_CACHE_DIR``) e só são 
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,12 +34,16 @@ class MoodleCollector:
         extensions: tuple[str, ...],
         max_bytes: int,
         course_ids: tuple[int, ...] = (),
+        unknown_refresh_s: float = 15 * 60,
     ) -> None:
         self.client = client
         self.files_dir = cache_dir.expanduser().resolve() / "files"
         self.extensions = tuple(e.lower() for e in extensions)
         self.max_bytes = max_bytes
         self.course_ids = set(course_ids)
+        # Sem data de modificação (modo web: páginas de tarefa, recursos via redirect) não há como saber se mudou:
+        # revalida após este intervalo (o cliente usa GET condicional quando o servidor permite).
+        self.unknown_refresh_s = unknown_refresh_s
 
     def healthcheck(self) -> None:
         self.client.site_info()
@@ -83,6 +88,22 @@ class MoodleCollector:
         parts = [safe_name(p, 100) for p in res.filename.split("/") if p]
         return self.files_dir.joinpath(str(res.course_id), str(res.module_id), *parts)
 
+    @staticmethod
+    def _cached_path(path: Path, res: MoodleResource) -> Path:
+        """Para recursos cujo nome real só se conhece após o download, usa o arquivo já resolvido no cache."""
+        if res.filename_known:
+            return path
+        for marker in (".resolved.json", ".external.json"):
+            meta = path.parent / marker
+            if meta.exists():
+                try:
+                    name = json.loads(meta.read_text(encoding="utf-8")).get("filename")
+                except (OSError, ValueError):
+                    continue
+                if isinstance(name, str) and (path.parent / name).exists():
+                    return path.parent / name
+        return path
+
     def _is_fresh(self, path: Path, res: MoodleResource) -> bool:
         meta = path.with_name(f".{path.name}.meta.json")
         if res.html is not None or not path.exists() or not meta.exists():
@@ -91,7 +112,10 @@ class MoodleCollector:
             data = json.loads(meta.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return False
-        same_time = data.get("time_modified") == (res.time_modified.isoformat() if res.time_modified else None)
+        if res.time_modified is None:
+            age = time.time() - path.stat().st_mtime
+            return age < self.unknown_refresh_s
+        same_time = data.get("time_modified") == res.time_modified.isoformat()
         same_size = res.filesize is None or data.get("filesize") == res.filesize
         return bool(same_time and same_size)
 
@@ -116,7 +140,7 @@ class MoodleCollector:
             log.warning("moodle.skip_too_large", filename=res.filename, size_bytes=res.filesize)
             return None
 
-        path = self._local_path(res)
+        path = self._cached_path(self._local_path(res), res)
         if self._is_fresh(path, res):
             log.debug("moodle.cache_hit", filename=res.filename)
         else:

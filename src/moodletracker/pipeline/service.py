@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from moodletracker.brain.writer import SecondBrainWriter, read_markdown
 from moodletracker.collectors.base import Collector
@@ -28,6 +28,10 @@ from moodletracker.rag.embeddings import Embedder
 log = get_logger(__name__)
 
 
+class AcademicSyncPort(Protocol):
+    def sync(self, run_id: int | None = None) -> dict[str, Any]: ...
+
+
 @dataclass
 class RunReport:
     run_id: int | None
@@ -37,6 +41,7 @@ class RunReport:
     failed: int = 0
     duration_s: float = 0.0
     error: str | None = None
+    academic: dict[str, Any] | None = None
 
     def as_stats(self) -> dict[str, Any]:
         return {
@@ -44,6 +49,7 @@ class RunReport:
             "processed": self.processed,
             "failed": self.failed,
             "duration_s": round(self.duration_s, 2),
+            **({"academic": self.academic} if self.academic is not None else {}),
         }
 
 
@@ -58,6 +64,7 @@ class PipelineService:
         writer: SecondBrainWriter,
         embedder: Embedder | None,
         notifier: NotifierHub,
+        academic: AcademicSyncPort | None = None,
     ) -> None:
         self.settings = settings
         self.repo = repo
@@ -66,6 +73,7 @@ class PipelineService:
         self.writer = writer
         self.embedder = embedder
         self.notifier = notifier
+        self.academic = academic
 
     @property
     def terminal_stage(self) -> PipelineStage:
@@ -91,6 +99,12 @@ class PipelineService:
                     log.warning("pipeline.recovered_stale", count=recovered)
                 self._discover(run_id, report)
                 self._process_queue(run_id, report)
+                if self.academic is not None:
+                    try:
+                        report.academic = self.academic.sync(run_id)
+                    except MoodleTrackerError as exc:  # notas/prazos nunca derrubam a coleta de materiais
+                        report.academic = {"error": str(exc)}
+                        log.warning("pipeline.academic_failed", error=str(exc))
                 report.status = RunStatus.SUCCEEDED
             except MoodleTrackerError as exc:
                 report.status, report.error = RunStatus.FAILED, str(exc)

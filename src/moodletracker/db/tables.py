@@ -13,9 +13,11 @@ from typing import Any, ClassVar
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -198,3 +200,72 @@ class ItemEvent(Base):
     message: Mapped[str] = mapped_column(Text, nullable=False)
     data: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+# --------------------------------------------------------------------------- painel acadêmico
+
+
+class GradeItemRow(Base):
+    """Linha do relatório de notas do aluno (substituída a cada sincronização)."""
+
+    __tablename__ = "grade_items"
+    __table_args__ = (UniqueConstraint("course_id", "position", name="uq_grade_items_course_position"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    module_type: Mapped[str | None] = mapped_column(String(32))
+    module_id: Mapped[int | None] = mapped_column(Integer)
+    is_total: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    weight: Mapped[float | None] = mapped_column(Float)
+    grade: Mapped[float | None] = mapped_column(Float)
+    grade_min: Mapped[float | None] = mapped_column(Float)
+    grade_max: Mapped[float | None] = mapped_column(Float)
+    percentage: Mapped[float | None] = mapped_column(Float)
+    contribution: Mapped[float | None] = mapped_column(Float)
+    grade_text: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    feedback: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class DeadlineRow(Base):
+    """Pendências da "Linha do tempo" do Moodle (eventos de ação do calendário)."""
+
+    __tablename__ = "deadlines"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    external_id: Mapped[int] = mapped_column(BigInteger, nullable=False, unique=True)
+    course_id: Mapped[int | None] = mapped_column(ForeignKey("courses.id", ondelete="SET NULL"), index=True)
+    module_type: Mapped[str | None] = mapped_column(String(32))
+    module_id: Mapped[int | None] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    action: Mapped[str | None] = mapped_column(Text)
+    actionable: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    url: Mapped[str | None] = mapped_column(Text)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class ActivityStatusRow(Base):
+    """Status de envio/avaliação de tarefas (lido da página da atividade)."""
+
+    __tablename__ = "activity_status"
+    __table_args__ = (UniqueConstraint("course_id", "module_id", name="uq_activity_status_course_module"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), nullable=False)
+    module_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    module_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    state: Mapped[str] = mapped_column(String(24), nullable=False)
+    submission: Mapped[str | None] = mapped_column(Text)
+    grading: Mapped[str | None] = mapped_column(Text)
+    due_text: Mapped[str | None] = mapped_column(Text)
+    time_remaining: Mapped[str | None] = mapped_column(Text)
+    grade_text: Mapped[str | None] = mapped_column(Text)
+    overdue: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    url: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

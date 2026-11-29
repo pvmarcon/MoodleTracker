@@ -62,6 +62,7 @@ ignore = ["PLR0913", "PLR0917", "PLR2004", "PLR0911", "PLR0912", "PLR0915", "RUF
 "tests/**" = ["PLR2004", "S101"]
 # Fixtures com HTML/JSON literais do Moodle simulado.
 "tests/fake_moodle*.py" = ["E501"]
+"tests/academic_fixtures.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"

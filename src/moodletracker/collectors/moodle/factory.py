@@ -60,6 +60,12 @@ class AutoMoodleClient:
     def download(self, resource: MoodleResource, dest: Path) -> Path:
         return self._active().download(resource, dest)
 
+    def grade_report_html(self, course_id: int) -> str:
+        return self._active().grade_report_html(course_id)
+
+    def action_events(self, days_back: int, days_ahead: int) -> list[dict[str, object]]:
+        return self._active().action_events(days_back, days_ahead)
+
     def close(self) -> None:
         if self._client is not None:
             self._client.close()

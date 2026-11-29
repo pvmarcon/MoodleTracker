@@ -62,4 +62,5 @@ def build_collector(settings: Settings) -> Collector:
                 extensions=settings.supported_extensions,
                 max_bytes=settings.max_file_bytes,
                 course_ids=settings.moodle_course_ids,
+                unknown_refresh_s=settings.moodle_page_refresh_minutes * 60,
             )

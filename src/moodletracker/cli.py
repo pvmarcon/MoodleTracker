@@ -129,6 +129,51 @@ def moodle_check(
             client.close()
 
 
+@moodle_app.command("grades")
+def moodle_grades() -> None:
+    """Sincroniza notas, prazos e status de envio (sem baixar materiais) e mostra o resumo."""
+    from datetime import UTC, datetime
+
+    from moodletracker.academic.calc import standing
+    from moodletracker.collectors.base import build_collector
+    from moodletracker.container import build_container
+
+    s = _settings()
+    c = build_container(s)
+    try:
+        c.ensure_schema()
+        sync = c.academic_sync(build_collector(s))
+        if sync is None:
+            raise ConfigurationError("Painel acadêmico requer MT_COLLECTOR_ADAPTER=moodle e MT_ACADEMIC_ENABLED=true")
+        stats = sync.sync()
+        typer.secho(f"✓ Sincronizado: {stats}", fg=typer.colors.GREEN)
+        names = {co.id: co.name for co, _ in c.repo.list_courses()}
+        typer.echo(f"\nMédia para aprovação: {s.passing_grade:g}/{s.grade_scale:g}")
+        for cid, rows in sorted(c.academic.grades().items(), key=lambda kv: names.get(kv[0], "")):
+            st = standing(rows, passing=s.passing_grade, scale=s.grade_scale)
+            graded = sum(1 for r in rows if not r.is_total and r.graded)
+            total = sum(1 for r in rows if not r.is_total)
+            extra = (
+                f" · precisa {st.needed_average:g} no restante"
+                if st.needed_average and st.status.value != "aprovado"
+                else ""
+            )
+            current = f"{st.current:g}" if st.current is not None else "—"
+            typer.echo(
+                f"  {names.get(cid, cid)}: {st.status.value:<12} atual {current}  ({graded}/{total} avaliados){extra}"
+            )
+        now = datetime.now(UTC)
+        pending = c.academic.deadlines()
+        typer.echo(f"\nPendências: {len(pending)}")
+        for d in pending[:15]:
+            flag = "ATRASADA " if d.due_at < now else ""
+            typer.echo(f"  {flag}{d.due_at.astimezone():%d/%m %H:%M}  {d.course_name or ''} › {d.name}")
+    except MoodleTrackerError as exc:
+        _fail(exc)
+    finally:
+        c.close()
+
+
 @moodle_app.command("debug")
 def moodle_debug(course_id: Annotated[int, typer.Argument(help="ID da disciplina (veja `moodle check`)")]) -> None:
     """Salva o HTML da página da disciplina e mostra o que o parser reconheceu (diagnóstico do modo web)."""
@@ -176,6 +221,7 @@ def run() -> None:
     s = _settings()
     c = build_container(s)
     try:
+        c.ensure_schema()
         report = c.pipeline().run(RunTrigger.CLI)
     except MoodleTrackerError as exc:
         _fail(exc)
@@ -197,6 +243,11 @@ def worker() -> None:
 
     s = _settings()
     c = build_container(s)
+    try:
+        c.ensure_schema()
+    except MoodleTrackerError as exc:
+        c.close()
+        _fail(exc)
     w = ScheduledWorker(lambda t: c.pipeline().run(t), s.schedule_interval_seconds, blocking=True)
     try:
         w.start()

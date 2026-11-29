@@ -60,6 +60,8 @@ class MoodleResource(BaseModel):
 
 
 class MoodleClient(Protocol):
+    """Coleta de materiais. Clientes que também implementam ``AcademicSource`` alimentam o painel acadêmico."""
+
     def site_info(self) -> MoodleSite: ...
 
     def list_courses(self) -> list[MoodleCourse]: ...
@@ -68,4 +70,14 @@ class MoodleClient(Protocol):
 
     def download(self, resource: MoodleResource, dest: Path) -> Path:
         """Grava o recurso e devolve o caminho final (pode diferir de ``dest`` se o nome real vier do servidor)."""
+        ...
+
+
+class AcademicSource(Protocol):
+    def grade_report_html(self, course_id: int) -> str:
+        """HTML do relatório de notas do aluno (tabela ``user-grade``)."""
+        ...
+
+    def action_events(self, days_back: int, days_ahead: int) -> list[dict[str, object]]:
+        """Eventos de ação da linha do tempo (pendências com prazo) — formato bruto do Moodle."""
         ...

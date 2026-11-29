@@ -13,7 +13,7 @@ from sqlalchemy.schema import CreateIndex, CreateTable
 from moodletracker.db.tables import Base, SchemaInfo
 from moodletracker.errors import ConfigurationError
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"  # 2: tabelas do painel acadêmico (grade_items, deadlines, activity_status)
 HNSW_INDEX = "ix_chunks_embedding_hnsw"
 
 
@@ -81,14 +81,12 @@ def init_db(engine: Engine, embedding_dim: int) -> None:
                 conn.execute(text(stmt))
             conn.execute(
                 postgresql.insert(SchemaInfo)
-                .values(
-                    [
-                        {"key": "embedding_dim", "value": str(embedding_dim)},
-                        {"key": "schema_version", "value": SCHEMA_VERSION},
-                    ]
-                )
+                .values([{"key": "embedding_dim", "value": str(embedding_dim)}])
                 .on_conflict_do_nothing()
             )
+        # create_all acima já criou tabelas novas; registra a versão atual.
+        version_stmt = postgresql.insert(SchemaInfo).values(key="schema_version", value=SCHEMA_VERSION)
+        conn.execute(version_stmt.on_conflict_do_update(index_elements=["key"], set_={"value": SCHEMA_VERSION}))
 
 
 def check_db(engine: Engine, embedding_dim: int) -> dict[str, str]:

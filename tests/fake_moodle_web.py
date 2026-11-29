@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -10,6 +11,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import httpx
 
 from moodletracker.devtools.samples import make_pdf, make_pptx
+
+from .academic_fixtures import assign_page, grade_report, grade_row
 
 BASE = "https://moodle.exemplo.edu.br"
 USER, PASSWORD = "2200000", "senha-certa"
@@ -63,6 +66,9 @@ class FakeMoodleWeb:
     sso: bool = False
     ws_blocked: bool = True
     google_exports: int = 0
+    prova2_grade: str = "-"
+    lista1_submitted: bool = False
+    hidden_events: set[int] = field(default_factory=set)
 
     @classmethod
     def build(cls, tmp: Path) -> FakeMoodleWeb:
@@ -74,6 +80,13 @@ class FakeMoodleWeb:
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
+
+    @staticmethod
+    def _pct(grade: str) -> str:
+        """'7,00' (de 10) → '70,00 %'."""
+        if grade == "-":
+            return "-"
+        return f"{float(grade.replace(',', '.')) * 10:.2f} %".replace(".", ",")
 
     def expire_sessions(self) -> None:
         self.sessions.clear()
@@ -136,6 +149,69 @@ class FakeMoodleWeb:
             links = f'<a href="{BASE}/course/view.php?id=201">Banco de Dados</a><a href="{BASE}/course/view.php?id=202">Redes</a>'
             return httpx.Response(200, text=_page(f"<h2>Painel</h2>{links}"))
 
+        if path == "/lib/ajax/service.php" and "core_calendar_get_action_events_by_timesort" in q.get("info", ""):
+            assert q.get("sesskey") == SESSKEY
+            now = int(time.time())
+            events = [
+                {
+                    "id": 9001,
+                    "name": "Lista 1 - Modelagem está marcado(a) para esta data",
+                    "activityname": "Lista 1 - Modelagem",
+                    "modulename": "assign",
+                    "course": {"id": 201, "fullname": "Banco de Dados"},
+                    "timesort": now - 2 * 86400,
+                    "url": f"{BASE}/mod/assign/view.php?id=503",
+                    "action": {"name": "Adicionar envio", "actionable": True},
+                },
+                {
+                    "id": 9002,
+                    "name": "Prova 2 fecha",
+                    "activityname": "Prova 2",
+                    "modulename": "quiz",
+                    "course": {"id": 201, "fullname": "Banco de Dados"},
+                    "timesort": now + 3 * 86400,
+                    "url": f"{BASE}/mod/quiz/view.php?id=703",
+                    "action": {"name": "Tentar questionário agora", "actionable": True},
+                },
+                {
+                    "id": 9003,
+                    "name": "Trabalho de redes",
+                    "activityname": "Trabalho de redes",
+                    "modulename": "assign",
+                    "course": {"id": 202, "fullname": "Redes"},
+                    "timesort": now + 20 * 86400,
+                    "url": f"{BASE}/mod/assign/view.php?id=601",
+                    "action": {"name": "Adicionar envio", "actionable": True},
+                },
+            ]
+            events = [e for e in events if e["id"] not in self.hidden_events]
+            return httpx.Response(
+                200, json=[{"error": False, "data": {"events": events, "firstid": 9001, "lastid": 9003}}]
+            )
+        if path == "/grade/report/user/index.php":
+            if q["id"] == "201":
+                html = grade_report(
+                    grade_row("Prova 1", mod=("quiz", 701), weight="30,00 %", grade="8,00", pct="80,00 %"),
+                    grade_row(
+                        "Lista 1 - Modelagem",
+                        mod=("assign", 503),
+                        weight="30,00 %",
+                        grade="6,50",
+                        pct="65,00 %",
+                        feedback="Revise a cardinalidade.",
+                    ),
+                    grade_row(
+                        "Prova 2",
+                        mod=("quiz", 703),
+                        weight="40,00 %",
+                        grade=self.prova2_grade,
+                        pct=self._pct(self.prova2_grade),
+                    ),
+                    grade_row("Total do curso", grade="4,35"),
+                )
+            else:
+                html = grade_report(grade_row("Trabalho de redes", mod=("assign", 601), weight="100,00 %"))
+            return httpx.Response(200, text=_page(html))
         if path == "/lib/ajax/service.php":
             assert q.get("sesskey") == SESSKEY
             if self.ajax_fails:
@@ -210,6 +286,31 @@ class FakeMoodleWeb:
             )
         if path == "/pluginfile.php/10/mod_folder/content/0/codigo.zip":
             return httpx.Response(200, content=b"PK\x03\x04zip", headers={"content-type": "application/zip"})
+        if path == "/mod/assign/view.php" and q.get("id") == "503":
+            body = (
+                assign_page(
+                    submission="Enviado para avaliação",
+                    sub_cls="submissionstatussubmitted",
+                    grading="Não há notas",
+                    grading_cls="submissionnotgraded",
+                    remaining="Enviada 1 dia adiantado",
+                    remaining_cls="earlysubmission",
+                )
+                if self.lista1_submitted
+                else assign_page(
+                    submission="Nenhuma tentativa",
+                    sub_cls="submissionstatusnew",
+                    grading="Não há notas",
+                    grading_cls="submissionnotgraded",
+                    remaining="A tarefa está atrasada por: 2 dias",
+                    remaining_cls="overdue",
+                )
+            )
+            body += (
+                '<div data-region="activity-dates"><strong>Vencimento:</strong> sexta-feira, 5 dez. 2026, 23:59</div>'
+                '<div class="activity-description"><p>Modele o diagrama ER da biblioteca.</p></div>'
+            )
+            return httpx.Response(200, text=_page(body))
         if path == "/mod/assign/view.php":
             body = (
                 '<h2>Lista 1</h2><div data-region="activity-dates"><div><strong>Vencimento:</strong> sexta-feira, 5 dez. 2026, 23:59</div></div>'
