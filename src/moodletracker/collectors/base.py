@@ -14,7 +14,6 @@ from typing import Protocol, runtime_checkable
 
 from moodletracker.config import CollectorAdapter, Settings
 from moodletracker.domain.models import RawItem
-from moodletracker.errors import ConfigurationError
 
 _HASH_BLOCK = 1024 * 1024
 
@@ -54,23 +53,11 @@ def build_collector(settings: Settings) -> Collector:
                 max_bytes=settings.max_file_bytes,
             )
         case CollectorAdapter.MOODLE:
-            from moodletracker.collectors.moodle.client import MoodleWSClient
             from moodletracker.collectors.moodle.collector import MoodleCollector
+            from moodletracker.collectors.moodle.factory import build_moodle_client
 
-            if not settings.moodle_base_url:
-                raise ConfigurationError("MT_MOODLE_BASE_URL não configurado")
-            client = MoodleWSClient(
-                base_url=settings.moodle_base_url,
-                username=settings.moodle_username,
-                password=settings.moodle_password.get_secret_value() if settings.moodle_password else None,
-                token=settings.moodle_token.get_secret_value() if settings.moodle_token else None,
-                service=settings.moodle_service,
-                cache_dir=settings.moodle_cache_dir,
-                timeout_s=settings.moodle_timeout_s,
-                request_delay_ms=settings.moodle_request_delay_ms,
-            )
             return MoodleCollector(
-                client,
+                build_moodle_client(settings),
                 cache_dir=settings.moodle_cache_dir,
                 extensions=settings.supported_extensions,
                 max_bytes=settings.max_file_bytes,

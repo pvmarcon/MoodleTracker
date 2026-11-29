@@ -30,7 +30,9 @@ Coloque seus arquivos em `data/inbox/<Disciplina>/<Aula ou Módulo>/arquivo.(pdf
 
 ### Coletando direto do Moodle
 
-O conector usa os **Web Services do Moodle com o token do app móvel**, o mesmo login do app "Moodle" do celular:
+Há dois modos, escolhidos automaticamente (`MT_MOODLE_MODE=auto`):
+- **webservice**: token do app móvel, o mesmo login do app "Moodle" do celular. É o mais estável.
+- **web**: login pelo formulário do site e leitura das páginas das disciplinas. É usado quando a instituição bloqueia o app (`servicenotavailable`).
 
 ```bash
 # .env (nunca commite este arquivo)
@@ -42,6 +44,7 @@ MT_MOODLE_PASSWORD=sua_senha
 
 ```bash
 moodletracker moodle check --contents   # testa o login e lista disciplinas/materiais, sem baixar nada
+moodletracker moodle debug <id>         # (modo web) salva o HTML da disciplina e mostra o que foi reconhecido
 moodletracker run                       # baixa, gera os .md e indexa
 ```
 

@@ -107,8 +107,7 @@ class MoodleCollector:
         )
 
     def _to_raw_item(self, res: MoodleResource) -> RawItem | None:
-        suffix = Path(res.filename).suffix.lower()
-        if suffix not in self.extensions:
+        if res.filename_known and Path(res.filename).suffix.lower() not in self.extensions:
             log.debug("moodle.skip_unsupported", filename=res.filename, module_type=res.module_type)
             return None
         if res.filesize and res.filesize > self.max_bytes:
@@ -119,11 +118,17 @@ class MoodleCollector:
         if self._is_fresh(path, res):
             log.debug("moodle.cache_hit", filename=res.filename)
         else:
-            self.client.download(res, path)
+            path = self.client.download(res, path)
             self._write_meta(path, res)
-            log.info("moodle.downloaded", course=res.course_name, filename=res.filename, module_type=res.module_type)
+            log.debug("moodle.fetched", course=res.course_name, filename=path.name, module_type=res.module_type)
 
-        stem = Path(res.filename).stem
+        suffix = path.suffix.lower()
+        if suffix not in self.extensions:  # nome real (modo web) revelou um formato não suportado
+            log.info("moodle.skip_unsupported", filename=path.name, module_type=res.module_type)
+            return None
+        filename = res.filename if res.filename_known else path.name
+
+        stem = Path(filename).stem
         title = res.module_name if res.module_type != "folder" else f"{res.module_name} — {stem}"
         metadata = {"moodle_module_id": str(res.module_id), "moodle_module_type": res.module_type}
         if res.due_at:
@@ -136,12 +141,12 @@ class MoodleCollector:
             return None
         return RawItem(
             source_adapter=self.name,
-            source_id=f"moodle/{res.course_id}/{res.module_id}/{res.filename}",
+            source_id=f"moodle/{res.course_id}/{res.module_id}/{filename}",
             source_uri=redact(res.view_url or res.file_url or ""),
             course=res.course_name,
             module=res.section_name,
             title=title,
-            item_type=ItemType.from_suffix(suffix),
+            item_type=ItemType.from_suffix(suffix),  # extensão real do arquivo baixado
             local_path=path,
             content_hash=sha256_file(path),
             size_bytes=size,

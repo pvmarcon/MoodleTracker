@@ -1,0 +1,220 @@
+"""Site Moodle simulado (HTML do tema Boost, Moodle 4.x) para testar o modo web sem rede."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
+
+import httpx
+
+from moodletracker.devtools.samples import make_pdf, make_pptx
+
+BASE = "https://moodle.exemplo.edu.br"
+USER, PASSWORD = "2200000", "senha-certa"
+SESSKEY = "SK123abc"
+
+
+def _page(body: str, title: str = "Moodle Exemplo") -> str:
+    return (
+        f"<!doctype html><html><head><title>{title}</title>"
+        f'<script>M.cfg = {{"wwwroot":"{BASE}","sesskey":"{SESSKEY}","themerev":"1"}};</script></head>'
+        f'<body><nav class="navbar"><a class="navbar-brand">Moodle Exemplo</a>'
+        f'<div class="usermenu"><span class="usertext">Aluno Teste</span></div></nav>'
+        f'<div id="page"><div id="region-main" role="main">{body}</div></div></body></html>'
+    )
+
+
+def _activity(mid: int, modtype: str, name: str, *, href: str | None = None, extra: str = "", icon: str = "") -> str:
+    link = (
+        f'<a class="aalink" href="{href}">{icon}<span class="instancename">{name}'
+        f'<span class="accesshide "> {modtype}</span></span></a>'
+        if href
+        else ""
+    )
+    return (
+        f'<li class="activity activity-wrapper {modtype} modtype_{modtype}" id="module-{mid}" data-id="{mid}">'
+        f'<div class="activity-item"><div class="activityname">{link}</div>{extra}</div></li>'
+    )
+
+
+def _section(num: int, name: str, activities: str, extra: str = "") -> str:
+    return (
+        f'<li id="section-{num}" class="section course-section main clearfix" data-sectionname="{name}">'
+        f'<h3 class="sectionname" data-for="section_title">{name}</h3>{extra}'
+        f'<ul class="section m-0 p-0 img-text">{activities}</ul></li>'
+    )
+
+
+@dataclass
+class FakeMoodleWeb:
+    pdf: bytes
+    pptx: bytes
+    sessions: set[str] = field(default_factory=set)
+    issued: int = 0
+    downloads: list[str] = field(default_factory=list)
+    not_modified: int = 0
+    ajax_fails: bool = False
+    sso: bool = False
+    ws_blocked: bool = True
+
+    @classmethod
+    def build(cls, tmp: Path) -> FakeMoodleWeb:
+        pdf = make_pdf(tmp / "w" / "aula01.pdf", "Aula 01", [("Introdução", ["Conceitos de banco de dados. " * 15])])
+        pptx = make_pptx(tmp / "w" / "slides.pptx", "Slides", [("Parte 1", [("Tópico", ["Item"])])])
+        return cls(pdf=pdf.read_bytes(), pptx=pptx.read_bytes())
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self.handle)
+
+    def expire_sessions(self) -> None:
+        self.sessions.clear()
+
+    # ------------------------------------------------------------------ server
+    def _authed(self, req: httpx.Request) -> bool:
+        cookie = req.headers.get("cookie", "")
+        return any(f"MoodleSession={s}" in cookie for s in self.sessions)
+
+    def _redirect(self, location: str, **headers: str) -> httpx.Response:
+        return httpx.Response(303, headers={"location": f"{BASE}{location}", **headers})
+
+    def handle(self, req: httpx.Request) -> httpx.Response:
+        url = urlsplit(str(req.url))
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        path = unquote(url.path)
+
+        if path in {"/webservice/rest/server.php", "/login/token.php"}:
+            if self.ws_blocked:
+                return httpx.Response(200, json={"error": "Serviço indisponível", "errorcode": "servicenotavailable"})
+            return httpx.Response(404)
+
+        if path == "/login/index.php":
+            if req.method == "GET":
+                if self.sso:
+                    return httpx.Response(
+                        200, text='<html><body><a href="/auth/saml2/login.php">Entrar com Google</a></body></html>'
+                    )
+                form = (
+                    '<form class="login-form" action="' + BASE + '/login/index.php" method="post" id="login">'
+                    '<input type="hidden" name="logintoken" value="LT1"><input name="username"><input type="password" name="password">'
+                    "</form>"
+                )
+                return httpx.Response(
+                    200, text=_page(form, "Acessar"), headers={"set-cookie": "MoodleSession=anon; path=/"}
+                )
+            form = {k: v[0] for k, v in parse_qs(req.content.decode()).items()}
+            if form.get("username") == USER and form.get("password") == PASSWORD and form.get("logintoken") == "LT1":
+                self.issued += 1
+                sid = f"s{self.issued}"
+                self.sessions.add(sid)
+                return self._redirect("/my/", **{"set-cookie": f"MoodleSession={sid}; path=/"})
+            err = '<div class="alert alert-danger" id="loginerrormessage">Nome de usuário ou senha errados. Por favor tente outra vez.</div>'
+            return httpx.Response(200, text=_page(err, "Acessar"))
+
+        if not self._authed(req):
+            return self._redirect("/login/index.php")
+
+        if path in ("/my/", "/my/courses.php"):
+            links = f'<a href="{BASE}/course/view.php?id=201">Banco de Dados</a><a href="{BASE}/course/view.php?id=202">Redes</a>'
+            return httpx.Response(200, text=_page(f"<h2>Painel</h2>{links}"))
+
+        if path == "/lib/ajax/service.php":
+            assert q.get("sesskey") == SESSKEY
+            if self.ajax_fails:
+                return httpx.Response(
+                    200, json=[{"error": True, "exception": {"errorcode": "servicerequireslogin", "message": "x"}}]
+                )
+            courses = [
+                {"id": 201, "shortname": "BD", "fullname": "Banco de Dados"},
+                {"id": 202, "shortname": "RED", "fullname": "Redes"},
+            ]
+            return httpx.Response(200, json=[{"error": False, "data": {"courses": courses, "nextoffset": 2}}])
+
+        if path == "/course/view.php":
+            return httpx.Response(200, text=_page(self.course_page(int(q["id"]), q.get("section"))))
+
+        if path == "/mod/resource/view.php":
+            if q["id"] == "501":
+                return self._redirect("/pluginfile.php/9/mod_resource/content/1/aula01.pdf")
+            if q["id"] == "507":  # exibição embutida
+                body = f'<div class="resourceworkaround">Clique <a href="{BASE}/pluginfile.php/9/mod_resource/content/2/slides.pptx">slides.pptx</a></div>'
+                return httpx.Response(200, text=_page(body), headers={"content-type": "text/html; charset=utf-8"})
+        if path == "/pluginfile.php/9/mod_resource/content/1/aula01.pdf":
+            if req.headers.get("if-none-match") == '"e1"':
+                self.not_modified += 1
+                return httpx.Response(304)
+            self.downloads.append(path)
+            return httpx.Response(
+                200,
+                content=self.pdf,
+                headers={
+                    "content-type": "application/pdf",
+                    "etag": '"e1"',
+                    "content-disposition": 'inline; filename="aula01.pdf"',
+                },
+            )
+        if path == "/pluginfile.php/9/mod_resource/content/2/slides.pptx":
+            self.downloads.append(path)
+            return httpx.Response(200, content=self.pptx, headers={"content-type": "application/vnd.ms-powerpoint"})
+        if path == "/mod/folder/view.php":
+            files = (
+                f'<a href="{BASE}/pluginfile.php/10/mod_folder/content/0/notas%20de%20aula.html?forcedownload=1">notas</a>'
+                f'<a href="{BASE}/pluginfile.php/10/mod_folder/content/0/codigo.zip?forcedownload=1">zip</a>'
+            )
+            return httpx.Response(200, text=_page(f'<div class="foldertree">{files}</div>'))
+        if path == "/pluginfile.php/10/mod_folder/content/0/notas de aula.html":
+            self.downloads.append(path)
+            return httpx.Response(
+                200,
+                text="<html><body><h1>Notas</h1><p>Chave primária identifica a tupla.</p></body></html>",
+                headers={"content-type": "text/html"},
+            )
+        if path == "/pluginfile.php/10/mod_folder/content/0/codigo.zip":
+            return httpx.Response(200, content=b"PK\x03\x04zip", headers={"content-type": "application/zip"})
+        if path == "/mod/assign/view.php":
+            body = (
+                '<h2>Lista 1</h2><div data-region="activity-dates"><div><strong>Vencimento:</strong> sexta-feira, 5 dez. 2026, 23:59</div></div>'
+                '<div class="activity-description"><p>Modele o diagrama ER da biblioteca.</p></div>'
+                '<form><input name="x"></form>'
+            )
+            return httpx.Response(200, text=_page(body))
+        if path == "/mod/page/view.php":
+            return httpx.Response(
+                200, text=_page("<h2>Plano de ensino</h2><p>Avaliações: duas provas e um projeto.</p>")
+            )
+        return httpx.Response(404)
+
+    def course_page(self, course_id: int, section: str | None) -> str:
+        if course_id == 201:
+            pdf_icon = f'<img class="activityicon" src="{BASE}/theme/image.php/boost/core/1/f/pdf">'
+            general = _section(0, "Geral", _activity(500, "forum", "Avisos", href=f"{BASE}/mod/forum/view.php?id=500"))
+            aula = _section(
+                1,
+                "Aula 01 - Introdução",
+                _activity(
+                    501, "resource", "Slides da aula 1", href=f"{BASE}/mod/resource/view.php?id=501", icon=pdf_icon
+                )
+                + _activity(507, "resource", "Apresentação", href=f"{BASE}/mod/resource/view.php?id=507")
+                + _activity(502, "folder", "Materiais extras", href=f"{BASE}/mod/folder/view.php?id=502")
+                + _activity(503, "assign", "Lista 1 - Modelagem", href=f"{BASE}/mod/assign/view.php?id=503")
+                + _activity(
+                    504,
+                    "label",
+                    "",
+                    extra='<div class="contentwithoutlink"><p>Leiam o capítulo 2 antes da aula.</p></div>',
+                )
+                + _activity(505, "url", "Vídeo", href=f"{BASE}/mod/url/view.php?id=505")
+                + _activity(506, "page", "Plano de ensino", href=f"{BASE}/mod/page/view.php?id=506"),
+            )
+            return f'<ul class="topics">{general}{aula}</ul>'
+        # 202: formato "uma seção por página"
+        if section == "1":
+            acts = _activity(601, "assign", "Trabalho de redes", href=f"{BASE}/mod/assign/view.php?id=601")
+            return f'<ul class="topics">{_section(1, "Semana 1 - Camadas", acts)}</ul>'
+        summary = f'<a href="{BASE}/course/view.php?id=202&amp;section=1">Semana 1 - Camadas</a>'
+        return f'<ul class="topics">{_section(0, "Geral", "")}{_section(1, "Semana 1 - Camadas", "", summary)}</ul>'
+
+
+def dump(o: object) -> str:
+    return json.dumps(o)

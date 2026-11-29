@@ -53,6 +53,9 @@ class MoodleResource(BaseModel):
     time_modified: datetime | None = None
     due_at: datetime | None = None
     view_url: str | None = None
+    filename_known: bool = Field(
+        default=True, description="False quando o nome/extensão real só é conhecido após o download (modo web)"
+    )
 
 
 class MoodleClient(Protocol):
@@ -62,4 +65,6 @@ class MoodleClient(Protocol):
 
     def iter_resources(self, course: MoodleCourse) -> Iterator[MoodleResource]: ...
 
-    def download(self, resource: MoodleResource, dest: Path) -> Path: ...
+    def download(self, resource: MoodleResource, dest: Path) -> Path:
+        """Grava o recurso e devolve o caminho final (pode diferir de ``dest`` se o nome real vier do servidor)."""
+        ...

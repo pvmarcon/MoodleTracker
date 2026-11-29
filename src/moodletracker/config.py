@@ -19,6 +19,12 @@ class CollectorAdapter(StrEnum):
     MOODLE = "moodle"
 
 
+class MoodleMode(StrEnum):
+    AUTO = "auto"  # tenta Web Services (token do app) e cai para o modo web se a instituição bloquear
+    WEBSERVICE = "webservice"
+    WEB = "web"  # login pelo formulário + leitura das páginas
+
+
 class EmbeddingProvider(StrEnum):
     NONE = "none"
     OPENAI = "openai"  # qualquer API compatível com /v1/embeddings (OpenAI, Ollama, LM Studio, vLLM…)
@@ -70,6 +76,7 @@ class Settings(BaseSettings):
     moodle_token: SecretStr | None = Field(
         default=None, description="Opcional: token já emitido (dispensa usuário/senha)"
     )
+    moodle_mode: MoodleMode = MoodleMode.AUTO
     moodle_service: str = "moodle_mobile_app"
     moodle_cache_dir: Path = Path("data/cache/moodle")
     moodle_course_ids: Annotated[tuple[int, ...], NoDecode] = Field(
@@ -129,6 +136,8 @@ class Settings(BaseSettings):
         if self.collector_adapter is CollectorAdapter.MOODLE:
             if not self.moodle_base_url:
                 raise ValueError("collector_adapter=moodle exige MT_MOODLE_BASE_URL")
+            if self.moodle_mode is MoodleMode.WEB and not (self.moodle_username and self.moodle_password):
+                raise ValueError("MT_MOODLE_MODE=web exige MT_MOODLE_USERNAME + MT_MOODLE_PASSWORD")
             if not self.moodle_token and not (self.moodle_username and self.moodle_password):
                 raise ValueError(
                     "collector_adapter=moodle exige MT_MOODLE_TOKEN ou MT_MOODLE_USERNAME + MT_MOODLE_PASSWORD"

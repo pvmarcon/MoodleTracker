@@ -87,34 +87,28 @@ def db_schema(
         sys.stdout.write(sql)
 
 
+def _moodle_client(s: Settings):  # type: ignore[no-untyped-def]
+    from moodletracker.collectors.moodle.factory import build_moodle_client
+
+    if not s.moodle_base_url:
+        raise ConfigurationError("Defina MT_MOODLE_BASE_URL (e MT_MOODLE_USERNAME/MT_MOODLE_PASSWORD) no .env")
+    return build_moodle_client(s)
+
+
 @moodle_app.command("check")
 def moodle_check(
-    contents: Annotated[
-        bool, typer.Option("--contents", help="Também lista quantos materiais há por disciplina")
-    ] = False,
+    contents: Annotated[bool, typer.Option("--contents", help="Também conta os materiais por disciplina")] = False,
 ) -> None:
     """Testa o login no Moodle e lista suas disciplinas (não baixa nada)."""
     from collections import Counter
 
-    from moodletracker.collectors.moodle.client import MoodleWSClient
-
     s = _settings()
-    if not s.moodle_base_url:
-        _fail(ConfigurationError("Defina MT_MOODLE_BASE_URL (e MT_MOODLE_USERNAME/MT_MOODLE_PASSWORD) no .env"))
-        return
-    client = MoodleWSClient(
-        base_url=s.moodle_base_url,
-        username=s.moodle_username,
-        password=s.moodle_password.get_secret_value() if s.moodle_password else None,
-        token=s.moodle_token.get_secret_value() if s.moodle_token else None,
-        service=s.moodle_service,
-        cache_dir=s.moodle_cache_dir,
-        timeout_s=s.moodle_timeout_s,
-        request_delay_ms=s.moodle_request_delay_ms,
-    )
+    client = None
     try:
+        client = _moodle_client(s)
         site = client.site_info()
-        typer.secho(f"✓ Conectado a {site.sitename} como {site.fullname} ({site.username})", fg=typer.colors.GREEN)
+        mode = getattr(client, "mode", s.moodle_mode.value)
+        typer.secho(f"✓ Conectado a {site.sitename} como {site.fullname} — modo {mode}", fg=typer.colors.GREEN)
         courses = client.list_courses()
         typer.echo(f"{len(courses)} disciplina(s):")
         for course in courses:
@@ -122,8 +116,45 @@ def moodle_check(
             line = f"  [{course.id}] {course.fullname}{mark}"
             if contents:
                 kinds = Counter(r.module_type for r in client.iter_resources(course))
-                line += "  — " + (", ".join(f"{k}: {v}" for k, v in sorted(kinds.items())) or "sem materiais")
+                line += "  — " + (
+                    ", ".join(f"{k}: {v}" for k, v in sorted(kinds.items())) or "nenhum material reconhecido"
+                )
             typer.echo(line)
+    except MoodleTrackerError as exc:
+        _fail(exc)
+    finally:
+        if client is not None:
+            client.close()
+
+
+@moodle_app.command("debug")
+def moodle_debug(course_id: Annotated[int, typer.Argument(help="ID da disciplina (veja `moodle check`)")]) -> None:
+    """Salva o HTML da página da disciplina e mostra o que o parser reconheceu (diagnóstico do modo web)."""
+    from moodletracker.collectors.moodle.web_client import MoodleWebClient
+
+    s = _settings()
+    if not s.moodle_base_url:
+        _fail(ConfigurationError("Defina MT_MOODLE_BASE_URL no .env"))
+        return
+    client = MoodleWebClient(
+        base_url=s.moodle_base_url,
+        username=s.moodle_username,
+        password=s.moodle_password.get_secret_value() if s.moodle_password else None,
+        cache_dir=s.moodle_cache_dir,
+        timeout_s=s.moodle_timeout_s,
+    )
+    try:
+        client.site_info()
+        out = s.moodle_cache_dir / "debug" / f"course-{course_id}.html"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(client.course_html(course_id), encoding="utf-8")
+        from moodletracker.collectors.moodle.protocol import MoodleCourse
+
+        resources = list(client.iter_resources(MoodleCourse(id=course_id, shortname="", fullname=f"curso {course_id}")))
+        typer.echo(f"HTML salvo em {out} (contém dados da sua conta — não publique)")
+        typer.echo(f"{len(resources)} material(is) reconhecido(s):")
+        for r in resources:
+            typer.echo(f"  [{r.module_type}] {r.section_name} › {r.module_name}  ({r.filename})")
     except MoodleTrackerError as exc:
         _fail(exc)
     finally:

@@ -23,7 +23,7 @@ from moodletracker.logs import get_logger
 log = get_logger(__name__)
 
 TOKEN_FILE = "token.json"
-_SECRET_QS = re.compile(r"(token|wstoken|password)=[^&\s]+", re.IGNORECASE)
+_SECRET_QS = re.compile(r"(token|wstoken|password|sesskey|logintoken)=[^&\s]+", re.IGNORECASE)
 _RETRY_STATUS = {429, 500, 502, 503, 504}
 
 # Mensagens amigáveis para os errorcodes mais comuns do Moodle.
@@ -72,7 +72,10 @@ def _flatten(params: dict[str, Any], prefix: str = "") -> list[tuple[str, str]]:
 class MoodleAuthError(CollectorError):
     def __init__(self, errorcode: str, message: str) -> None:
         self.errorcode = errorcode
-        super().__init__(_AUTH_ERRORS.get(errorcode, message or errorcode) + f" [{errorcode}]")
+        friendly = _AUTH_ERRORS.get(errorcode, "")
+        detail = message.strip() if message and message.strip() not in friendly else ""
+        text = " — Moodle: ".join(p for p in (friendly, detail) if p) or errorcode
+        super().__init__(f"{text} [{errorcode}]")
 
 
 class MoodleWSClient:

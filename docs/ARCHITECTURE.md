@@ -213,7 +213,23 @@ Implementado em `collectors/moodle/client.py` (`MoodleWSClient`) e `collectors/m
   `timemodified`/tamanho evita baixar de novo. `source_id = moodle/<curso>/<módulo>/<arquivo>`.
 - **Robustez**: retry com backoff (429/5xx), pausa configurável entre requisições, falha por disciplina/recurso isolada,
   e tokens/senhas removidos de toda URL logada (`redact`).
-- **CLI**: `moodletracker moodle check [--contents]`.
+- **CLI**: `moodletracker moodle check [--contents]` · `moodletracker moodle debug <curso>`.
+
+**Modo web** (`collectors/moodle/web_client.py`, `MoodleWebClient`): para instituições que bloqueiam o app móvel.
+- **Login**: `GET /login/index.php` (lê o `logintoken`, que é o CSRF) → `POST` usuário/senha → cookie `MoodleSession`, persistido em
+  `session.json` (0600). Se uma página redirecionar para o login, o cliente refaz o login uma vez. Uma tela de login sem
+  formulário (SSO) gera um erro explícito.
+- **Disciplinas**: AJAX interno `core_course_get_enrolled_courses_by_timeline_classification` (com `sesskey` da página),
+  com fallback para os links `course/view.php?id=` do painel.
+- **Conteúdo**: `course/view.php` → `li.section` (nome via `data-sectionname`/`.sectionname`) → `li.activity.modtype_*`.
+  Funciona nos temas Boost e Classic (3.x/4.x) e segue os links no formato "uma seção por página".
+  - **Recurso**: `view.php?id=…&redirect=1`. O nome real vem do `Content-Disposition`; se o recurso for embutido, o link é lido de dentro da página.
+  - **Pasta**: links `pluginfile.php` da árvore de arquivos.
+  - **Tarefa, questionário e página**: a região principal da página de visualização (descrição e prazos), sem formulários.
+  - **Rótulos e atividades com descrição**: HTML sintetizado.
+- **Cache**: GET condicional (`ETag`/`If-Modified-Since`). O nome real de cada recurso é memorizado em `.resolved.json`.
+- **Modo auto** (`factory.AutoMoodleClient`): tenta Web Services e cai para web em `servicenotavailable`,
+  `enablewsdescription` ou `accessexception`. Senha errada **não** dispara o fallback.
 
 Desenho original e fallback planejado:
 
