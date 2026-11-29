@@ -8,7 +8,8 @@ services:
       POSTGRES_USER: moodletracker
       POSTGRES_PASSWORD: moodletracker
     ports:
-      - "5432:5432"
+      # Porta do host 5433 evita conflito com um PostgreSQL instalado localmente (comum no Windows).
+      - "${MT_DB_HOST_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./sql/00-extensions.sql:/docker-entrypoint-initdb.d/00-extensions.sql:ro

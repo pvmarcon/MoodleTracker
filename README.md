@@ -81,7 +81,7 @@ Também funciona com OpenAI (`MT_EMBEDDING_BASE_URL=https://api.openai.com/v1`, 
 ## Desenvolvimento
 
 ```bash
-pytest                       # testes de integração usam MT_TEST_DATABASE_URL (padrão: postgres local)
+pytest                       # testes de integração usam MT_TEST_DATABASE_URL (padrão: postgres em localhost:5432)
 ruff check src tests && ruff format --check src tests
 mypy src                     # strict
 moodletracker db schema --dim 768 --out sql/schema.sql   # após mudar db/tables.py

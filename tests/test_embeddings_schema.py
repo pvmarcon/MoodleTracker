@@ -5,9 +5,10 @@ from pathlib import Path
 
 import httpx
 import pytest
+from sqlalchemy import create_engine
 
-from moodletracker.db.schema import render_schema_sql
-from moodletracker.errors import EmbeddingError
+from moodletracker.db.schema import init_db, render_schema_sql
+from moodletracker.errors import ConfigurationError, EmbeddingError
 from moodletracker.rag.embeddings import OpenAICompatibleEmbedder
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,3 +67,10 @@ def test_embedder_client_error_is_not_retried() -> None:
 def test_committed_schema_sql_is_in_sync() -> None:
     """sql/schema.sql é gerado por `moodletracker db schema --dim 768 --out sql/schema.sql`."""
     assert (ROOT / "sql" / "schema.sql").read_text(encoding="utf-8") == render_schema_sql(768)
+
+
+def test_connection_errors_are_explained() -> None:
+    engine = create_engine("postgresql+psycopg://x:y@127.0.0.1:1/nada", connect_args={"connect_timeout": 2})
+    with pytest.raises(ConfigurationError, match=r"Falha ao conectar em 127\.0\.0\.1:1/nada") as exc:
+        init_db(engine, 8)
+    assert "pgvector" not in str(exc.value)

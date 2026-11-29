@@ -24,14 +24,43 @@ def _vector_ddl(dim: int) -> list[str]:
     ]
 
 
+def _where(engine: Engine) -> str:
+    url = engine.url
+    return f"{url.host}:{url.port or 5432}/{url.database} (usuário {url.username})"
+
+
+def connect_or_explain(engine: Engine) -> None:
+    """Abre uma conexão e transforma falhas em mensagens acionáveis (porta, senha, banco inexistente)."""
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except OperationalError as exc:
+        detail = str(exc.orig).strip().splitlines()[0] if exc.orig else str(exc)
+        hint = ""
+        low = detail.lower()
+        if "refused" in low or "recus" in low or "timeout" in low:
+            hint = " O PostgreSQL não está escutando nesse endereço: o container está rodando? (docker compose ps)"
+        elif "password" in low or "senha" in low or "authentication" in low or "autentica" in low:
+            hint = (
+                " Usuário/senha recusados: provavelmente existe OUTRO PostgreSQL nessa porta"
+                " (ex.: instalado no Windows). Confira MT_DATABASE_URL e a porta publicada no docker-compose."
+            )
+        elif "does not exist" in low or "não existe" in low:
+            hint = " O banco não existe nesse servidor — confira se está conectando no container certo."
+        raise ConfigurationError(f"Falha ao conectar em {_where(engine)}: {detail}.{hint}") from exc
+
+
 def init_db(engine: Engine, embedding_dim: int) -> None:
     """Cria extensão, tabelas, coluna vetorial tipada e índice. Idempotente."""
+    connect_or_explain(engine)
     try:
         with engine.begin() as conn:
             conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     except (OperationalError, ProgrammingError) as exc:
+        detail = str(getattr(exc, "orig", exc)).strip().splitlines()[0]
         raise ConfigurationError(
-            "Não foi possível habilitar a extensão pgvector. Use a imagem pgvector/pgvector (docker compose up -d db)."
+            f"Conectado em {_where(engine)}, mas a extensão pgvector não está disponível ({detail}). "
+            "Esse servidor não é o container pgvector/pgvector — provavelmente há outro PostgreSQL nessa porta."
         ) from exc
 
     Base.metadata.create_all(engine)
