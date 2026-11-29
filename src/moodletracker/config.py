@@ -39,8 +39,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MT_", env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # --- Banco -----------------------------------------------------------------
-    database_url: str = "postgresql+psycopg://moodletracker:moodletracker@localhost:5433/moodletracker"
+    database_url: str = "postgresql+psycopg://moodletracker:moodletracker@127.0.0.1:5433/moodletracker"
     db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_connect_timeout_s: int = Field(default=10, ge=1, le=300)
 
     # --- Coleta ----------------------------------------------------------------
     collector_adapter: CollectorAdapter = CollectorAdapter.LOCAL_FOLDER

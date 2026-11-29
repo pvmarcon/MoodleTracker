@@ -12,6 +12,8 @@ def make_engine(settings: Settings) -> Engine:
         pool_pre_ping=True,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_pool_size,
+        # Sem timeout o libpq pode esperar indefinidamente (ex.: "localhost" → ::1 sem resposta no Windows).
+        connect_args={"connect_timeout": settings.db_connect_timeout_s},
         future=True,
     )
 

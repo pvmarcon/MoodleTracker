@@ -38,7 +38,12 @@ def connect_or_explain(engine: Engine) -> None:
         detail = str(exc.orig).strip().splitlines()[0] if exc.orig else str(exc)
         hint = ""
         low = detail.lower()
-        if "refused" in low or "recus" in low or "timeout" in low:
+        if "timeout" in low or "timed out" in low:
+            hint = (
+                " Sem resposta: se a URL usa 'localhost', troque por 127.0.0.1"
+                " (no Windows o localhost pode ir para IPv6) e confira se o container está healthy (docker compose ps)."
+            )
+        elif "refused" in low or "recus" in low:
             hint = " O PostgreSQL não está escutando nesse endereço: o container está rodando? (docker compose ps)"
         elif "password" in low or "senha" in low or "authentication" in low or "autentica" in low:
             hint = (

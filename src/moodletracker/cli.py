@@ -45,6 +45,8 @@ def db_init() -> None:
 
     s = _settings()
     engine = make_engine(s)
+    url = engine.url
+    typer.echo(f"Conectando em {url.host}:{url.port}/{url.database} (timeout {s.db_connect_timeout_s}s)…")
     try:
         init_db(engine, s.embedding_dim)
         info = check_db(engine, s.embedding_dim)
