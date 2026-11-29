@@ -166,6 +166,11 @@ function go(view, params) {
 async function render() {
   const { view, params } = route();
   document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === view));
+  // Entrar numa tela (não o polling) mostra skeleton se demorar e anima a chegada do conteúdo.
+  const key = view === "settings" ? `settings:${params.get("tab") || ""}` : view;
+  const entering = state.viewKey !== key;
+  state.viewKey = key;
+  const skel = entering ? setTimeout(() => { $("#view").innerHTML = skeleton(view); }, 90) : null;
   try {
     if (view === "items") await renderItems(params);
     else if (view === "runs") await renderRuns();
@@ -174,7 +179,64 @@ async function render() {
     else await renderDashboard();
   } catch (e) {
     $("#view").innerHTML = `<div class="panel"><div class="empty">Erro ao carregar: ${esc(e.message)}</div></div>`;
+  } finally {
+    clearTimeout(skel);
   }
+  if (entering) animateEnter($("#view"));
+}
+
+// ------------------------------------------------------------------ movimento (skeletons, entrada, contadores)
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const sk = (w, h = 12, extra = "") => `<span class="sk" style="width:${w};height:${h}px;${extra}"></span>`;
+const skRows = (n, cols = 3) => Array.from({ length: n }, (_, i) => `<div class="sk-row">${sk("18px", 18, "border-radius:50%")}<div class="sk-col">${sk(`${70 - ((i * 13) % 30)}%`)}${cols > 1 ? sk(`${40 - ((i * 7) % 15)}%`, 9) : ""}</div>${cols > 2 ? sk("64px", 18, "border-radius:9px") : ""}</div>`).join("");
+const skPanel = (rows, cols) => `<section class="panel"><div class="panel-head">${sk("120px", 13)}</div>${skRows(rows, cols)}</section>`;
+
+function skeleton(view) {
+  const head = `<div class="pagehead"><div>${sk("220px", 26)}<div style="margin-top:8px">${sk("320px", 11)}</div></div></div>`;
+  const stats = (n) => `<div class="stats${n === 5 ? " five" : ""}">${Array.from({ length: n }, () => `<div class="stat">${sk("60%", 11)}<div style="margin:10px 0 8px">${sk("44px", 26)}</div>${sk("50%", 9)}</div>`).join("")}</div>`;
+  const hero = `<section class="panel hero">${sk("160px", 12)}<div style="margin:10px 0 14px">${sk("90px", 38)}</div>${sk("100%", 26, "border-radius:7px")}</section>`;
+  let body;
+  if (view === "academic") body = hero + stats(5) + `<div class="grid-2">${skPanel(5, 3)}${skPanel(4, 2)}</div>`;
+  else if (view === "items") body = `<div class="filters">${sk("100%", 30, "border-radius:8px")}</div>` + skPanel(10, 3);
+  else if (view === "runs") body = skPanel(8, 3);
+  else if (view === "settings") body = `<div class="settings"><div class="settings-nav">${Array.from({ length: 5 }, () => sk("80%", 14, "margin:9px 10px")).join("")}</div><div class="settings-main">${skPanel(3, 2)}${skPanel(4, 2)}</div></div>`;
+  else body = hero + stats(4) + `<div class="grid-3">${skPanel(4, 2)}${skPanel(7, 3)}${skPanel(7, 2)}</div>`;
+  return `<div class="skeleton" aria-busy="true" aria-label="Carregando">${head}${body}</div>`;
+}
+
+function animateEnter(root) {
+  if (reducedMotion()) return;
+  root.classList.remove("enter");
+  void root.offsetWidth; // reinicia a animação
+  root.classList.add("enter");
+  setTimeout(() => root.classList.remove("enter"), 900);
+  // Barras crescem do zero até o valor.
+  root.querySelectorAll(".hero-bar .fill, .mini .fill, .grade-bar .fill").forEach((el) => {
+    const target = el.style.width;
+    el.style.transition = "none";
+    el.style.width = "0";
+    void el.offsetWidth;
+    el.style.transition = "";
+    requestAnimationFrame(() => { el.style.width = target; });
+  });
+  // Números contam até o valor final (mesmo formato: "7,5", "12").
+  root.querySelectorAll(".stat .v, .hero-num").forEach((el) => countUp(el));
+}
+
+function countUp(el, ms = 650) {
+  const raw = el.textContent.trim();
+  if (!/^\d+(,\d+)?$/.test(raw)) return;
+  const decimals = raw.includes(",") ? raw.split(",")[1].length : 0;
+  const target = Number(raw.replace(",", "."));
+  if (!target) return;
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / ms);
+    const v = target * (1 - (1 - k) ** 3);
+    el.textContent = k < 1 ? v.toFixed(decimals).replace(".", ",") : raw;
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
 // ------------------------------------------------------------------ shared data
@@ -576,6 +638,11 @@ async function openCourseDrawer(courseId) {
 
 // ------------------------------------------------------------------ drawer
 async function openDrawer(id, { keepDoc = false, poll = false } = {}) {
+  if (!poll && !keepDoc && state.drawerItem !== id) {
+    $("#drawer-body").innerHTML = `<div class="skeleton" style="padding:18px">${sk("60%", 20)}<div style="margin:10px 0 18px">${sk("40%", 11)}</div>${sk("100%", 34, "border-radius:8px")}<div style="height:18px"></div>${Array.from({ length: 6 }, (_, i) => `<div style="margin:10px 0">${sk(`${90 - i * 9}%`, 11)}</div>`).join("")}</div>`;
+    $("#drawer").classList.add("open");
+    $("#drawer").setAttribute("aria-hidden", "false");
+  }
   state.drawerItem = id;
   const d = await api(`/api/items/${id}`);
   const it = d.item;
@@ -682,6 +749,14 @@ document.addEventListener("keydown", (e) => {
   else if (isChatOpen()) toggleChat(false);
 });
 window.addEventListener("hashchange", render);
+function smoothTheme() {
+  if (reducedMotion()) return;
+  const root = document.documentElement;
+  root.classList.add("theme-anim");
+  clearTimeout(smoothTheme._t);
+  smoothTheme._t = setTimeout(() => root.classList.remove("theme-anim"), 350);
+}
+
 function setSidebar(collapsed) {
   const root = document.documentElement;
   if (collapsed) root.dataset.sidebar = "collapsed";
@@ -704,6 +779,7 @@ function applyThemeIcon() {
 }
 $("#theme-toggle")?.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  smoothTheme();
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem("mt-theme", next); } catch {}
   applyThemeIcon();

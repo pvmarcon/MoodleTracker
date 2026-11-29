@@ -174,6 +174,7 @@ function bindAssistantTab() {
         AG.draft.base_url = null;
       }
       main.innerHTML = assistantTab();
+      animateEnter(main);
       return;
     }
     const segBtn = e.target.closest(".seg button");
@@ -320,6 +321,7 @@ function bindInterfaceTab() {
 
 function setTheme(pref) {
   const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  smoothTheme();
   document.documentElement.dataset.theme = pref === "system" ? (dark ? "dark" : "light") : pref;
   try { pref === "system" ? localStorage.removeItem("mt-theme") : localStorage.setItem("mt-theme", pref); } catch {}
   applyThemeIcon();
@@ -410,7 +412,9 @@ function renderChat() {
     </div>`;
   } else {
     body.innerHTML = AG.messages.map((m, i) => (m.role === "user" ? `<div class="msg-user">${esc(m.content)}</div>` : aiMessageHtml(m, i))).join("");
+    [...body.children].slice(AG.shown || 0).forEach((el) => el.classList.add("new")); // só as mensagens novas animam
   }
+  AG.shown = AG.messages.length;
   body.scrollTop = body.scrollHeight;
   syncComposer();
 }
@@ -515,6 +519,7 @@ async function toggleHistory() {
 async function openConversation(id) {
   const r = await api(`/api/agent/conversations/${id}`);
   AG.convId = id;
+  AG.shown = 0;
   AG.messages = r.messages.map((m) => (m.role === "user" ? { role: "user", content: m.content } : { ...m }));
   AG.historyOpen = false;
   $("#chat-history").classList.remove("open");
@@ -526,6 +531,7 @@ function newChat() {
   if (AG.abort) AG.abort.abort();
   AG.convId = null;
   AG.messages = [];
+  AG.shown = 0;
   $("#chat-scope").value = "";
   renderChat();
   $("#chat-input").focus();
