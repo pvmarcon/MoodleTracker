@@ -4,6 +4,7 @@ import stat
 from pathlib import Path
 
 import pytest
+from bs4 import BeautifulSoup
 
 from moodletracker.collectors.moodle.client import MoodleAuthError, MoodleWSClient
 from moodletracker.collectors.moodle.collector import MoodleCollector
@@ -152,3 +153,31 @@ def test_pipeline_web_mode(site: FakeMoodleWeb, tmp_path: Path, clean_db: str, m
         assert {i.course_name for i in items} == {"Banco de Dados", "Redes"}
     finally:
         container.close()
+
+
+def test_subsection_is_not_an_item_and_structure_report(site: FakeMoodleWeb, tmp_path: Path) -> None:
+    c = _web(site, tmp_path)
+    assert c.site_info().sitename == "Moodle Exemplo"
+    html = c.course_html(201)
+    report = c.structure_report(html)
+    assert report["seletores"]["li.activity"] == 8  # type: ignore[index]
+    assert report["links /mod/ por tipo"]["resource"] == 2  # type: ignore[index]
+    # Subseção (Moodle 4.5): o agrupador some, as atividades internas continuam.
+    nested = (
+        '<ul class="topics"><li id="section-1" class="section course-section main" data-sectionname="Aula 1">'
+        '<ul class="section"><li class="activity subsection modtype_subsection" id="module-900" data-id="900">'
+        '<div class="activity-item"><div class="description">x</div>'
+        '<li id="section-9" class="section course-section" data-sectionname="Parte A"><ul class="section">'
+        '<li class="activity modtype_assign" id="module-901" data-id="901"><a class="aalink" href="'
+        + "https://moodle.exemplo.edu.br/mod/assign/view.php?id=901"
+        + '"><span class="instancename">Tarefa A</span></a></li></ul></li></div></li></ul></li></ul>'
+    )
+    sections = c._sections(BeautifulSoup(nested, "html.parser"))
+    course = MoodleCourse(id=1, shortname="x", fullname="x")
+    found = [
+        (name, r.module_type, r.module_name)
+        for name, acts in sections
+        for a in acts
+        for r in c._activity_resources(course, name, a)
+    ]
+    assert found == [("Parte A", "assign", "Tarefa A")]

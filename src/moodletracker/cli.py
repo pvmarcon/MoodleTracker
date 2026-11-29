@@ -147,11 +147,15 @@ def moodle_debug(course_id: Annotated[int, typer.Argument(help="ID da disciplina
         client.site_info()
         out = s.moodle_cache_dir / "debug" / f"course-{course_id}.html"
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(client.course_html(course_id), encoding="utf-8")
+        html = client.course_html(course_id)
+        out.write_text(html, encoding="utf-8")
         from moodletracker.collectors.moodle.protocol import MoodleCourse
 
         resources = list(client.iter_resources(MoodleCourse(id=course_id, shortname="", fullname=f"curso {course_id}")))
         typer.echo(f"HTML salvo em {out} (contém dados da sua conta — não publique)")
+        typer.echo("Estrutura da página (pode compartilhar):")
+        for key, value in client.structure_report(html).items():
+            typer.echo(f"  {key}: {value}")
         typer.echo(f"{len(resources)} material(is) reconhecido(s):")
         for r in resources:
             typer.echo(f"  [{r.module_type}] {r.section_name} › {r.module_name}  ({r.filename})")

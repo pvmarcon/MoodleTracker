@@ -46,6 +46,8 @@ _RETRY_STATUS = {429, 500, 502, 503, 504}
 # Atividades cuja página de visualização tem descrição/prazos úteis (o resto usa a descrição da página do curso).
 _VIEW_PAGE_TYPES = {"assign", "quiz", "page", "lesson", "workshop", "choice", "feedback"}
 RESOLVED_FILE = ".resolved.json"  # nome real do arquivo de um recurso, descoberto no 1º download
+# Agrupadores sem conteúdo próprio: subseção (Moodle 4.5+) tem suas atividades coletadas na seção aninhada.
+_CONTAINER_TYPES = {"subsection"}
 
 
 def _text(el: Tag | None) -> str:
@@ -222,6 +224,7 @@ class MoodleWebClient:
             sitename = _text(soup.select_one(".navbar-brand, .site-name, header .sitename")) or (
                 soup.title.get_text(strip=True) if soup.title else self.base_url
             )
+            sitename = sitename.split(" | ")[-1].strip() or sitename  # "Dashboard | Moodle X" → "Moodle X"
             self._site = MoodleSite(
                 sitename=sitename, username=self._username, fullname=name or self._username, userid=0
             )
@@ -287,6 +290,33 @@ class MoodleWebClient:
         """HTML bruto da página do curso (diagnóstico)."""
         return str(self._page(f"/course/view.php?id={course_id}"))
 
+    @staticmethod
+    def structure_report(html: str) -> dict[str, object]:
+        """Resumo estrutural da página (sem conteúdo pessoal) para diagnosticar formatos de curso."""
+        soup = BeautifulSoup(html, "html.parser")
+        body_classes = [str(c) for c in (soup.body.get("class") or [])] if soup.body else []
+        probes = {
+            "li.section": "li.section",
+            "li.section.course-section": "li.section.course-section",
+            "li[id^=section-]": "li[id^='section-']",
+            "li.activity": "li.activity",
+            "[data-for=cmitem]": "[data-for='cmitem']",
+            "[data-region=activity-card]": "[data-region='activity-card']",
+            "a[href*=/mod/]": "a[href*='/mod/']",
+            "links de seção": "a[href*='section='], a[href*='course/section.php']",
+            "tiles/grid": ".tile, .format-tiles, .grid-section, .gridicons, [data-tileid]",
+        }
+        mods: dict[str, int] = {}
+        for a in soup.select("a[href*='/mod/']"):
+            m = re.search(r"/mod/([a-z_]+)/", str(a.get("href")))
+            if m:
+                mods[m.group(1)] = mods.get(m.group(1), 0) + 1
+        return {
+            "formato": [c for c in body_classes if c.startswith(("format-", "theme-", "pagelayout-"))],
+            "seletores": {label: len(soup.select(sel)) for label, sel in probes.items()},
+            "links /mod/ por tipo": mods,
+        }
+
     def iter_resources(self, course: MoodleCourse) -> Iterator[MoodleResource]:
         soup = self._page(f"/course/view.php?id={course.id}")
         sections = self._sections(soup)
@@ -324,7 +354,7 @@ class MoodleWebClient:
         mid_attr = str(act.get("data-id") or "")
         m = _MODULE_ID.search(str(act.get("id") or ""))
         module_id = int(mid_attr) if mid_attr.isdigit() else int(m.group(1)) if m else 0
-        if not modtype or not module_id:
+        if not modtype or not module_id or modtype in _CONTAINER_TYPES:
             return
         name = _text(act.select_one(".instancename, .activityname, [data-activityname]")) or str(
             act.get("data-activityname") or modtype
