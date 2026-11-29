@@ -64,7 +64,7 @@ def test_course_page_parsing(site: FakeMoodleWeb, tmp_path: Path) -> None:
     res = list(_web(site, tmp_path).iter_resources(MoodleCourse(id=201, shortname="BD", fullname="Banco de Dados")))
     by_id = {(r.module_id, r.filename): r for r in res}
     types = sorted({r.module_type for r in res})
-    assert types == ["assign", "folder", "label", "page", "resource", "url"]  # fórum sem descrição ignorado
+    assert types == ["assign", "folder", "inline", "label", "page", "resource", "url"]  # fórum sem descrição ignorado
     pdf = next(r for r in res if r.module_id == 501)
     assert pdf.section_name == "Aula 01 - Introdução" and pdf.module_name == "Slides da aula 1"
     assert pdf.filename == "Slides da aula 1.pdf" and not pdf.filename_known
@@ -91,6 +91,8 @@ def test_collector_web_mode_end_to_end(site: FakeMoodleWeb, tmp_path: Path) -> N
         "moodle/201/505/Vídeo.html",
         "moodle/201/508/Slides aula 2 (Google).pptx",
         "moodle/201/509/Slides restritos.html",
+        "moodle/201/510/POO - Aula 9.pdf",
+        next(k for k in items if k.endswith("/POO - Aula 8.pdf")),
         "moodle/202/601/Trabalho de redes.html",
     }
     slides = items["moodle/201/508/Slides aula 2 (Google).pptx"]
@@ -98,6 +100,11 @@ def test_collector_web_mode_end_to_end(site: FakeMoodleWeb, tmp_path: Path) -> N
     restricted = items["moodle/201/509/Slides restritos.html"].local_path.read_text()
     assert "qualquer pessoa com o link" in restricted and "Material da semana 3" in restricted
     assert "youtube.com/watch?v=abc" in items["moodle/201/505/Vídeo.html"].local_path.read_text()
+    # Link de arquivo no resumo da seção e URL apontando para pluginfile interno: baixados como PDF.
+    aula8 = next(v for k, v in items.items() if k.endswith("/POO - Aula 8.pdf"))
+    assert aula8.item_type is ItemType.PDF and aula8.title == "POO - Aula 8" and aula8.module == "Aula 01 - Introdução"
+    assert aula8.local_path.read_bytes()[:4] == b"%PDF"
+    assert items["moodle/201/510/POO - Aula 9.pdf"].item_type is ItemType.PDF
     pdf = items["moodle/201/501/aula01.pdf"]
     assert (
         pdf.item_type is ItemType.PDF
@@ -157,7 +164,7 @@ def test_pipeline_web_mode(site: FakeMoodleWeb, tmp_path: Path, clean_db: str, m
         collector = MoodleCollector(_web(site, tmp_path), cache_dir=tmp_path / "cache", extensions=EXT, max_bytes=10**8)
         report = container.pipeline(collector).run(RunTrigger.SCHEDULER)
         # O pptx exportado do Google Slides é idêntico ao recurso "slides.pptx": deduplicado por hash.
-        assert report.failed == 0 and report.discovered == {"new": 9, "duplicate": 1} and report.processed == 9
+        assert report.failed == 0 and report.discovered == {"new": 11, "duplicate": 1} and report.processed == 11
         items = container.repo.list_items(ItemFilters()).items
         assert {i.status for i in items} == {ItemStatus.COMPLETED, ItemStatus.DUPLICATE}
         assert {i.course_name for i in items} == {"Banco de Dados", "Redes"}
@@ -170,7 +177,7 @@ def test_subsection_is_not_an_item_and_structure_report(site: FakeMoodleWeb, tmp
     assert c.site_info().sitename == "Moodle Exemplo"
     html = c.course_html(201)
     report = c.structure_report(html)
-    assert report["seletores"]["li.activity"] == 10  # type: ignore[index]
+    assert report["seletores"]["li.activity"] == 11  # type: ignore[index]
     assert report["links /mod/ por tipo"]["resource"] == 2  # type: ignore[index]
     # Subseção (Moodle 4.5): o agrupador some, as atividades internas continuam.
     nested = (
@@ -186,7 +193,7 @@ def test_subsection_is_not_an_item_and_structure_report(site: FakeMoodleWeb, tmp
     course = MoodleCourse(id=1, shortname="x", fullname="x")
     found = [
         (name, r.module_type, r.module_name)
-        for name, acts in sections
+        for name, acts, _ in sections
         for a in acts
         for r in c._activity_resources(course, name, a)
     ]

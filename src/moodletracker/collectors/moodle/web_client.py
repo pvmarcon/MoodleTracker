@@ -19,6 +19,7 @@ import os
 import re
 import tempfile
 import time
+import zlib
 from collections.abc import Iterator
 from email.message import Message
 from html import escape
@@ -323,7 +324,7 @@ class MoodleWebClient:
     def iter_resources(self, course: MoodleCourse) -> Iterator[MoodleResource]:
         soup = self._page(f"/course/view.php?id={course.id}")
         sections = self._sections(soup)
-        if not any(acts for _, acts in sections):
+        if not any(acts for _, acts, _ in sections):
             # Formato "uma seção por página": segue os links de cada seção.
             seen: set[str] = set()
             for a in soup.select(
@@ -333,12 +334,40 @@ class MoodleWebClient:
                 if href not in seen:
                     seen.add(href)
                     sections += self._sections(self._page(href))
-        for section_name, activities in sections:
+        seen_files: set[str] = set()
+        for section_name, activities, node in sections:
             for act in activities:
                 yield from self._activity_resources(course, section_name, act)
+            yield from self._inline_files(course, section_name, node, seen_files)
 
-    def _sections(self, soup: BeautifulSoup) -> list[tuple[str, list[Tag]]]:
-        out: list[tuple[str, list[Tag]]] = []
+    def _inline_files(self, course: MoodleCourse, section: str, node: Tag, seen: set[str]) -> Iterator[MoodleResource]:
+        """Arquivos linkados direto no texto (resumo da seção, rótulos, descrições): ``…/pluginfile.php/…``.
+        Links dentro de Recurso/Pasta já são tratados pelas próprias atividades."""
+        for a in node.select('a[href*="/pluginfile.php/"]'):
+            owner = a.find_parent("li", class_="activity")
+            owner_classes = [str(c) for c in (owner.get("class") or [])] if owner else []
+            if any(c in {"modtype_resource", "modtype_folder"} for c in owner_classes):
+                continue
+            href = urljoin(self.base_url + "/", str(a.get("href")))
+            clean = href.split("?")[0].split("#")[0]
+            if not clean.startswith(self.base_url) or clean in seen:
+                continue
+            seen.add(clean)
+            filename = unquote(clean.rsplit("/", 1)[-1]) or "arquivo"
+            label = _text(a)
+            yield MoodleResource(
+                course_id=course.id,
+                course_name=course.fullname,
+                section_name=section,
+                module_id=zlib.crc32(clean.encode()) & 0x7FFFFFFF,  # id estável derivado da URL
+                module_type="inline",
+                module_name=label if label and label.lower() != filename.lower() else Path(filename).stem,
+                filename=filename,
+                file_url=href,
+            )
+
+    def _sections(self, soup: BeautifulSoup) -> list[tuple[str, list[Tag], Tag]]:
+        out: list[tuple[str, list[Tag], Tag]] = []
         nodes = soup.select("li.section.course-section, li.section.main, li[id^='section-'].section")
         for idx, sec in enumerate(nodes):
             name = (
@@ -348,7 +377,7 @@ class MoodleWebClient:
                 or ("Geral" if idx == 0 else f"Seção {idx}")
             )
             activities = [a for a in sec.select("li.activity") if a.find_parent("li", class_="section") is sec]
-            out.append((name, activities))
+            out.append((name, activities, sec))
         return out
 
     def _activity_resources(self, course: MoodleCourse, section: str, act: Tag) -> Iterator[MoodleResource]:
@@ -452,6 +481,8 @@ class MoodleWebClient:
             raise CollectorError(f"Recurso sem URL: {resource.filename}")
         if resource.module_type == "url":
             external = self._resolve_external(resource.file_url)
+            if external.startswith(self.base_url):  # link para um arquivo do próprio Moodle
+                return self._save_file(self._fetch_file(external, {}), dest.parent, resource.module_name)
             return fetch_external(
                 self._http,
                 external,
@@ -526,16 +557,38 @@ class MoodleWebClient:
                 if "/login/index.php" in target:
                     self.login()
                     continue
-                if not target.startswith(self.base_url):
+                if not target.startswith(self.base_url) or "/pluginfile.php/" in target:
                     return target
                 resp = self._get(target)
             soup = BeautifulSoup(resp.text, "html.parser")
+            internal_file: str | None = None
             for el in soup.select(".urlworkaround a[href], #region-main a[href], iframe[src], object[data]"):
-                href = str(el.get("href") or el.get("src") or el.get("data") or "")
+                href = urljoin(view_url, str(el.get("href") or el.get("src") or el.get("data") or ""))
                 if href.startswith("http") and not href.startswith(self.base_url):
                     return href
+                if "/pluginfile.php/" in href and internal_file is None:
+                    internal_file = href
+            if internal_file:
+                return internal_file
             break
         raise CollectorError("Não encontrei o endereço do link externo na página do Moodle")
+
+    @staticmethod
+    def _save_file(resp: httpx.Response, dest_dir: Path, fallback_name: str) -> Path:
+        if "text/html" in resp.headers.get("content-type", "") and "/login/index.php" in str(resp.url):
+            raise CollectorError("Sessão expirada ao baixar arquivo")
+        name = safe_name(_filename_from_response(resp, fallback_name), 120)
+        final = dest_dir / name
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=dest_dir, prefix=".dl-")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(resp.content)
+            os.replace(tmp, final)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+        return final
 
     @staticmethod
     def _conditional_headers(target: Path) -> dict[str, str]:

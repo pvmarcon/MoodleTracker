@@ -53,6 +53,8 @@ def _section(num: int, name: str, activities: str, extra: str = "") -> str:
 class FakeMoodleWeb:
     pdf: bytes
     pptx: bytes
+    pdf8: bytes = b""
+    pdf9: bytes = b""
     sessions: set[str] = field(default_factory=set)
     issued: int = 0
     downloads: list[str] = field(default_factory=list)
@@ -66,7 +68,9 @@ class FakeMoodleWeb:
     def build(cls, tmp: Path) -> FakeMoodleWeb:
         pdf = make_pdf(tmp / "w" / "aula01.pdf", "Aula 01", [("Introdução", ["Conceitos de banco de dados. " * 15])])
         pptx = make_pptx(tmp / "w" / "slides.pptx", "Slides", [("Parte 1", [("Tópico", ["Item"])])])
-        return cls(pdf=pdf.read_bytes(), pptx=pptx.read_bytes())
+        aula8 = make_pdf(tmp / "w" / "aula8.pdf", "POO - Aula 8", [("Herança", ["Subclasses herdam atributos. " * 15])])
+        aula9 = make_pdf(tmp / "w" / "aula9.pdf", "POO - Aula 9", [("Polimorfismo", ["Sobrescrita de métodos. " * 15])])
+        return cls(pdf=pdf.read_bytes(), pptx=pptx.read_bytes(), pdf8=aula8.read_bytes(), pdf9=aula9.read_bytes())
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self.handle)
@@ -170,6 +174,15 @@ class FakeMoodleWeb:
         if path == "/pluginfile.php/9/mod_resource/content/2/slides.pptx":
             self.downloads.append(path)
             return httpx.Response(200, content=self.pptx, headers={"content-type": "application/vnd.ms-powerpoint"})
+        if path == "/pluginfile.php/551310/mod_resource/content/1/POO - Aula 8.pdf":
+            self.downloads.append(path)
+            return httpx.Response(200, content=self.pdf8, headers={"content-type": "application/pdf"})
+        if path == "/pluginfile.php/551311/mod_resource/content/1/POO - Aula 9.pdf":
+            self.downloads.append(path)
+            return httpx.Response(200, content=self.pdf9, headers={"content-type": "application/pdf"})
+        if path == "/mod/url/view.php" and q["id"] == "510":
+            target = f"{BASE}/pluginfile.php/551311/mod_resource/content/1/POO%20-%20Aula%209.pdf"
+            return httpx.Response(303, headers={"location": target})
         if path == "/mod/url/view.php":
             links = {
                 "505": "https://www.youtube.com/watch?v=abc",
@@ -232,6 +245,7 @@ class FakeMoodleWeb:
                 + _activity(505, "url", "Vídeo", href=f"{BASE}/mod/url/view.php?id=505")
                 + _activity(506, "page", "Plano de ensino", href=f"{BASE}/mod/page/view.php?id=506")
                 + _activity(508, "url", "Slides aula 2 (Google)", href=f"{BASE}/mod/url/view.php?id=508")
+                + _activity(510, "url", "Aula 9 (PDF)", href=f"{BASE}/mod/url/view.php?id=510")
                 + _activity(
                     509,
                     "url",
@@ -239,6 +253,9 @@ class FakeMoodleWeb:
                     href=f"{BASE}/mod/url/view.php?id=509",
                     extra='<div class="activity-description"><p>Material da semana 3.</p></div>',
                 ),
+                '<div class="summarytext"><p>Slides: <a href="'
+                + BASE
+                + '/pluginfile.php/551310/mod_resource/content/1/POO%20-%20Aula%208.pdf">POO - Aula 8</a></p></div>',
             )
             return f'<ul class="topics">{general}{aula}</ul>'
         # 202: formato "uma seção por página"

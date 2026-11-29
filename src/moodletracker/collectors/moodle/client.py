@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -339,6 +339,9 @@ class MoodleWSClient:
     def download(self, resource: MoodleResource, dest: Path) -> Path:
         """Grava o recurso em ``dest`` (atômico). Conteúdo sintetizado é escrito direto."""
         dest.parent.mkdir(parents=True, exist_ok=True)
+        if resource.module_type == "url" and resource.file_url and "/pluginfile.php/" in resource.file_url:
+            internal = resource.model_copy(update={"module_type": "resource"})
+            return self.download(internal, dest.parent / unquote(Path(resource.file_url.split("?")[0]).name))
         if resource.module_type == "url" and resource.file_url:
             return fetch_external(
                 self._http,
