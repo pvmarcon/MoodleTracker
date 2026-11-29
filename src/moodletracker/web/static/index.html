@@ -10,21 +10,23 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
   <script>
-    try { const t = localStorage.getItem("mt-theme"); document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); } catch (e) {}
+    try { const t = localStorage.getItem("mt-theme"); document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      if (localStorage.getItem("mt-sidebar") === "collapsed") document.documentElement.dataset.sidebar = "collapsed"; } catch (e) {}
   </script>
 </head>
 <body>
   <div class="app">
     <aside class="sidebar" aria-label="Navegação">
-      <div class="brand"><img src="/static/favicon.svg" alt="" /><span>MoodleTracker</span></div>
+      <div class="brand"><img src="/static/favicon.svg" alt="" /><span class="lbl">MoodleTracker</span>
+        <button id="side-toggle" class="side-toggle" type="button" title="Recolher barra lateral ( [ )" aria-label="Recolher barra lateral" aria-expanded="true"><span data-icon="panel"></span></button></div>
       <nav class="nav">
-        <a href="#/dashboard" data-view="dashboard"><span data-icon="home"></span>Visão geral</a>
-        <a href="#/academic" data-view="academic"><span data-icon="cap"></span>Acadêmico<em id="nav-pending"></em></a>
-        <a href="#/items" data-view="items"><span data-icon="file"></span>Materiais</a>
-        <a href="#/runs" data-view="runs"><span data-icon="activity"></span>Execuções</a>
+        <a href="#/dashboard" data-view="dashboard" title="Visão geral"><span data-icon="home"></span><span class="lbl">Visão geral</span></a>
+        <a href="#/academic" data-view="academic" title="Acadêmico"><span data-icon="cap"></span><span class="lbl">Acadêmico</span><em id="nav-pending"></em></a>
+        <a href="#/items" data-view="items" title="Materiais"><span data-icon="file"></span><span class="lbl">Materiais</span></a>
+        <a href="#/runs" data-view="runs" title="Execuções"><span data-icon="activity"></span><span class="lbl">Execuções</span></a>
         <div class="nav-sep"></div>
-        <button type="button" class="nav-agent" id="agent-toggle" title="Assistente (Ctrl+J)"><span data-icon="sparkle"></span>Assistente<kbd>⌘J</kbd></button>
-        <a href="#/settings" data-view="settings"><span data-icon="gear"></span>Configurações</a>
+        <button type="button" class="nav-agent" id="agent-toggle" title="Assistente (Ctrl+J)"><span data-icon="sparkle"></span><span class="lbl">Assistente</span><kbd>⌘J</kbd></button>
+        <a href="#/settings" data-view="settings" title="Configurações"><span data-icon="gear"></span><span class="lbl">Configurações</span></a>
       </nav>
       <div class="side-section">
         <div class="side-title">Disciplinas <span id="side-term"></span></div>
@@ -33,7 +35,7 @@
       <div class="side-footer">
         <div id="health" class="health" title="Status"><span class="dot"></span><span class="label">…</span></div>
         <div class="side-actions">
-          <button id="run-now" class="btn btn-primary" type="button" title="Executar pipeline agora"><span data-icon="play"></span><span class="hide-sm">Executar agora</span></button>
+          <button id="run-now" class="btn btn-primary" type="button" title="Executar pipeline agora"><span data-icon="play"></span><span class="hide-sm lbl">Executar agora</span></button>
           <button id="theme-toggle" class="btn btn-ghost icon-btn" type="button" title="Alternar tema" aria-label="Alternar tema"><span data-icon="moon"></span></button>
         </div>
       </div>

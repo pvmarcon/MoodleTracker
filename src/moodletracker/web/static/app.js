@@ -40,6 +40,7 @@ const ICONS = {
   bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v1M15 13v1M2 14h2M20 14h2"/>',
   sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.5 1.6-1.5H16a5 5 0 0 0 5-5c0-4.1-4-7.5-9-7.5Z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15.5" cy="7.5" r="1"/>',
+  panel: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path d="M5.5 8h1M5.5 11h1" />',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
 };
 const ic = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -205,7 +206,7 @@ function renderSidebar(a) {
   badgeEl.classList.toggle("on", overdue > 0);
   badgeEl.title = overdue ? `${overdue} atrasada(s)` : "";
   if (!a.courses.length) {
-    box.innerHTML = state.courses.slice(0, 14).map((c) => `<a href="#/items?course_id=${c.id}"><span class="dot-c" style="background:${courseColor(c.id)}"></span><span class="nm">${esc(shortCourse(c.name))}</span><span class="ct">${c.items}</span></a>`).join("");
+    box.innerHTML = state.courses.slice(0, 14).map((c) => `<a href="#/items?course_id=${c.id}" title="${esc(c.name)}"><span class="dot-c" style="background:${courseColor(c.id)}"></span><span class="nm">${esc(shortCourse(c.name))}</span><span class="ct">${c.items}</span></a>`).join("");
     return;
   }
   box.innerHTML = a.courses.map((c) => {
@@ -681,6 +682,22 @@ document.addEventListener("keydown", (e) => {
   else if (isChatOpen()) toggleChat(false);
 });
 window.addEventListener("hashchange", render);
+function setSidebar(collapsed) {
+  const root = document.documentElement;
+  if (collapsed) root.dataset.sidebar = "collapsed";
+  else delete root.dataset.sidebar;
+  const btn = $("#side-toggle");
+  btn.title = collapsed ? "Expandir barra lateral ( [ )" : "Recolher barra lateral ( [ )";
+  btn.setAttribute("aria-label", btn.title);
+  btn.setAttribute("aria-expanded", String(!collapsed));
+  try { collapsed ? localStorage.setItem("mt-sidebar", "collapsed") : localStorage.removeItem("mt-sidebar"); } catch {}
+}
+$("#side-toggle").addEventListener("click", () => setSidebar(document.documentElement.dataset.sidebar !== "collapsed"));
+document.addEventListener("keydown", (e) => {
+  const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) || e.target.isContentEditable;
+  if (e.key === "[" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) setSidebar(document.documentElement.dataset.sidebar !== "collapsed");
+});
+
 function applyThemeIcon() {
   const btn = $("#theme-toggle");
   if (btn) btn.innerHTML = ic(document.documentElement.dataset.theme === "light" ? "moon" : "sun");
@@ -709,5 +726,6 @@ function schedulePoll() {
 
 hydrateIcons();
 applyThemeIcon();
+setSidebar(document.documentElement.dataset.sidebar === "collapsed");
 initAgent();
 render().then(schedulePoll);

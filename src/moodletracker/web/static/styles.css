@@ -491,3 +491,34 @@ details.adv[open] > summary::before { transform: rotate(90deg); }
 .srow .ctl .input:not(.num) { flex: 1; width: auto; min-width: 0; }
 .srow .ctl textarea { flex: 1; }
 @media (max-width: 820px) { .srow .ctl { flex-wrap: wrap; } }
+
+/* ---------- barra lateral recolhível (estilo Linear) ---------- */
+.app { transition: grid-template-columns .2s ease; }
+.brand .lbl { flex: 1; min-width: 0; }
+.side-toggle { all: unset; box-sizing: border-box; width: 26px; height: 26px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--subtle); cursor: pointer; flex: none; }
+.side-toggle:hover { color: var(--fg); background: var(--row-hover); }
+.side-toggle:focus-visible { outline: 2px solid var(--accent); }
+@media (min-width: 821px) {
+  [data-sidebar="collapsed"] .app { grid-template-columns: 60px minmax(0, 1fr); }
+  [data-sidebar="collapsed"] .sidebar { padding: 14px 8px; align-items: stretch; }
+  [data-sidebar="collapsed"] .sidebar .lbl,
+  [data-sidebar="collapsed"] .sidebar kbd,
+  [data-sidebar="collapsed"] .side-title,
+  [data-sidebar="collapsed"] .side-courses .nm,
+  [data-sidebar="collapsed"] .side-courses .ct,
+  [data-sidebar="collapsed"] .health .label { display: none; }
+  [data-sidebar="collapsed"] .brand { flex-direction: column; gap: 10px; padding: 4px 0 6px; }
+  [data-sidebar="collapsed"] .nav a,
+  [data-sidebar="collapsed"] .nav button.nav-agent,
+  [data-sidebar="collapsed"] .side-courses a { justify-content: center; padding: 0; position: relative; }
+  [data-sidebar="collapsed"] .nav a em { position: absolute; top: 2px; right: 4px; min-width: 15px; height: 15px; font-size: 9.5px; padding: 0 4px; margin: 0; }
+  [data-sidebar="collapsed"] .side-courses a { min-height: 26px; }
+  [data-sidebar="collapsed"] .side-courses .dot-c { width: 9px; height: 9px; }
+  [data-sidebar="collapsed"] .side-footer { padding: 10px 0 2px; align-items: center; }
+  [data-sidebar="collapsed"] .health { padding: 0; justify-content: center; }
+  [data-sidebar="collapsed"] .side-actions { flex-direction: column; }
+  [data-sidebar="collapsed"] .side-actions .btn-primary { width: 32px; padding: 0; }
+}
+@media (max-width: 820px) {
+  .side-toggle { display: none; }
+}
