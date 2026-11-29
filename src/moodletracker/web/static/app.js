@@ -29,6 +29,18 @@ const ICONS = {
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
   layers: '<path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5"/>',
   ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  sparkle: '<path d="M12 3.5 13.9 9l5.6 1.9-5.6 1.9L12 18.5l-1.9-5.7-5.6-1.9L10.1 9Z"/><path d="M19 3v3M17.5 4.5h3"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
+  history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  "arrow-up": '<path d="M12 19V5M5 12l7-7 7 7"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/>',
+  bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v1M15 13v1M2 14h2M20 14h2"/>',
+  sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.7-1.5 1.6-1.5H16a5 5 0 0 0 5-5c0-4.1-4-7.5-9-7.5Z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15.5" cy="7.5" r="1"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
 };
 const ic = (name) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 const hydrateIcons = (root = document) => root.querySelectorAll("[data-icon]").forEach((el) => { el.innerHTML = ic(el.dataset.icon); el.removeAttribute("data-icon"); });
@@ -157,6 +169,7 @@ async function render() {
     if (view === "items") await renderItems(params);
     else if (view === "runs") await renderRuns();
     else if (view === "academic") await renderAcademic();
+    else if (view === "settings") await renderSettings(params);
     else await renderDashboard();
   } catch (e) {
     $("#view").innerHTML = `<div class="panel"><div class="empty">Erro ao carregar: ${esc(e.message)}</div></div>`;
@@ -297,11 +310,11 @@ async function renderDashboard() {
       </section>
       <section class="panel">
         <div class="panel-head"><span class="title">Atividade recente</span><span class="meta"><a href="#/items">ver todos →</a></span></div>
-        ${sorted.length ? `<table class="t compact"><thead><tr><th>Idade</th><th>Material</th><th>Estágio</th><th>Status</th></tr></thead>
-          <tbody>${sorted.map((it) => `<tr class="row ${state.drawerItem === it.id ? "selected" : ""}" data-item="${it.id}">
-            <td class="muted nowrap">${age(it.collected_at)}</td>
-            <td class="title-cell"><div class="t1">${esc(it.title)}</div><div class="t2">${esc(shortCourse(it.course))} · ${esc(it.module)}</div></td>
-            <td>${stepper(it, { label: false })}</td><td>${badge(STATUS[it.status])}</td></tr>`).join("")}</tbody></table>`
+        ${sorted.length ? `<div class="acts">${sorted.map((it) => `<div class="act ${state.drawerItem === it.id ? "selected" : ""}" data-item="${it.id}" title="${esc(it.title)}">
+            <div class="t1">${esc(it.title)}</div>
+            <div class="side">${badge(STATUS[it.status])}<span class="age" title="${esc(fmtDate(it.collected_at))}">${age(it.collected_at)}</span></div>
+            <div class="t2">${stepper(it, { label: false })}<span class="where">${esc(shortCourse(it.course))} · ${esc(it.module)}</span></div>
+          </div>`).join("")}</div>`
           : `<div class="empty">Nenhum material ainda. Clique em <b>Executar agora</b>.</div>`}
       </section>
       <section class="panel">
@@ -604,7 +617,7 @@ async function openDrawer(id, { keepDoc = false, poll = false } = {}) {
     </ul></div>`;
   $("#drawer").classList.add("open");
   $("#drawer").setAttribute("aria-hidden", "false");
-  document.querySelectorAll("tr.row").forEach((r) => r.classList.toggle("selected", Number(r.dataset.item) === id));
+  document.querySelectorAll("tr.row, .act").forEach((r) => r.classList.toggle("selected", Number(r.dataset.item) === id));
   const first = activeDoc || d.documents[0]?.id;
   if (first) await showDoc(first);
 }
@@ -626,7 +639,7 @@ function closeDrawer() {
   state.drawerSig = null;
   $("#drawer").classList.remove("open");
   $("#drawer").setAttribute("aria-hidden", "true");
-  document.querySelectorAll("tr.row.selected").forEach((r) => r.classList.remove("selected"));
+  document.querySelectorAll("tr.row.selected, .act.selected").forEach((r) => r.classList.remove("selected"));
 }
 
 // ------------------------------------------------------------------ events
@@ -662,7 +675,11 @@ document.addEventListener("click", async (e) => {
     toast(`Erro: ${err.message}`);
   }
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if ($("#drawer").classList.contains("open")) closeDrawer();
+  else if (isChatOpen()) toggleChat(false);
+});
 window.addEventListener("hashchange", render);
 function applyThemeIcon() {
   const btn = $("#theme-toggle");
@@ -681,7 +698,8 @@ function schedulePoll() {
   clearTimeout(state.timer);
   state.timer = setTimeout(async () => {
     const typing = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName);
-    if (!document.hidden && !typing) {
+    // Configurações não são redesenhadas pelo polling (preserva o que está sendo editado).
+    if (!document.hidden && !typing && route().view !== "settings") {
       await render();
       if (state.drawerItem) await openDrawer(state.drawerItem, { keepDoc: true, poll: true }).catch(() => {});
     }
@@ -691,4 +709,5 @@ function schedulePoll() {
 
 hydrateIcons();
 applyThemeIcon();
+initAgent();
 render().then(schedulePoll);

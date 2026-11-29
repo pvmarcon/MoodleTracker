@@ -68,7 +68,10 @@ def clean_db(database_url: str) -> Iterator[str]:
     engine = create_engine(database_url)
     with engine.begin() as conn:
         conn.execute(
-            text("TRUNCATE item_events, chunks, documents, items, courses, pipeline_runs RESTART IDENTITY CASCADE")
+            text(
+                "TRUNCATE item_events, chunks, documents, items, courses, pipeline_runs, app_settings"
+                " RESTART IDENTITY CASCADE"
+            )
         )
     engine.dispose()
     yield database_url

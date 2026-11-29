@@ -10,6 +10,13 @@ CREATE TYPE review_status AS ENUM ('unreviewed', 'approved', 'needs_changes');
 CREATE TYPE run_status AS ENUM ('running', 'succeeded', 'failed', 'skipped');
 CREATE TYPE run_trigger AS ENUM ('scheduler', 'manual', 'cli');
 
+CREATE TABLE app_settings (
+	key VARCHAR(64) NOT NULL, 
+	value JSONB NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	PRIMARY KEY (key)
+);
+
 CREATE TABLE courses (
 	id SERIAL NOT NULL, 
 	name TEXT NOT NULL, 
@@ -57,6 +64,17 @@ CREATE TABLE activity_status (
 	CONSTRAINT uq_activity_status_course_module UNIQUE (course_id, module_id), 
 	FOREIGN KEY(course_id) REFERENCES courses (id) ON DELETE CASCADE
 );
+
+CREATE TABLE agent_conversations (
+	id BIGSERIAL NOT NULL, 
+	title TEXT NOT NULL, 
+	course_id INTEGER, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(course_id) REFERENCES courses (id) ON DELETE SET NULL
+);
+CREATE INDEX ix_agent_conversations_updated_at ON agent_conversations (updated_at);
 
 CREATE TABLE deadlines (
 	id BIGSERIAL NOT NULL, 
@@ -155,6 +173,23 @@ CREATE TABLE official_grades (
 	FOREIGN KEY(course_id) REFERENCES courses (id) ON DELETE CASCADE
 );
 
+CREATE TABLE agent_messages (
+	id BIGSERIAL NOT NULL, 
+	conversation_id BIGINT NOT NULL, 
+	role VARCHAR(16) NOT NULL, 
+	content TEXT NOT NULL, 
+	provider VARCHAR(32), 
+	model TEXT, 
+	sources JSONB DEFAULT '[]'::jsonb NOT NULL, 
+	usage JSONB, 
+	duration_ms INTEGER, 
+	error TEXT, 
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(conversation_id) REFERENCES agent_conversations (id) ON DELETE CASCADE
+);
+CREATE INDEX ix_agent_messages_conversation_id ON agent_messages (conversation_id);
+
 CREATE TABLE documents (
 	id BIGSERIAL NOT NULL, 
 	item_id BIGINT NOT NULL, 
@@ -210,4 +245,4 @@ CREATE INDEX ix_chunks_item_id ON chunks (item_id);
 
 ALTER TABLE chunks ALTER COLUMN embedding TYPE vector(768);
 CREATE INDEX IF NOT EXISTS ix_chunks_embedding_hnsw ON chunks USING hnsw (embedding vector_cosine_ops);
-INSERT INTO schema_info (key, value) VALUES ('embedding_dim', '768'), ('schema_version', '3') ON CONFLICT DO NOTHING;
+INSERT INTO schema_info (key, value) VALUES ('embedding_dim', '768'), ('schema_version', '4') ON CONFLICT DO NOTHING;

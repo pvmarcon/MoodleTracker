@@ -65,10 +65,19 @@ class Settings(BaseSettings):
     embedding_batch_size: int = Field(default=32, ge=1, le=2_048)
     embedding_timeout_s: float = Field(default=60, gt=0)
 
-    # --- LLM (agente de rascunho / RAG — próxima fase) -------------------------
-    llm_base_url: str = "http://localhost:11434/v1"
+    # --- Assistente (LLM) ---------------------------------------------------------
+    # Provedor/modelo também podem ser escolhidos na UI (Configurações → Assistente), que tem prioridade.
+    llm_provider: str = Field(default="", description="anthropic, openai, gemini, deepseek, ollama… (vazio = UI)")
+    llm_base_url: str = ""
     llm_api_key: SecretStr = SecretStr("")
-    llm_model: str = "llama3.1"
+    llm_model: str = ""
+    llm_timeout_s: float = Field(default=180, gt=0)
+    secrets_file: Path = Field(
+        default=Path("data/secrets.json"), description="Chaves de API salvas pela UI (arquivo local, permissão 600)"
+    )
+    allow_remote_admin: bool = Field(
+        default=False, description="Permite alterar configurações/chaves a partir de outro computador da rede"
+    )
 
     # --- Moodle (Web Services / token do app móvel) ----------------------------
     moodle_base_url: str | None = None

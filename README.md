@@ -74,6 +74,20 @@ A aba **Acadêmico** mostra as disciplinas do semestre atual (o semestre é lido
 moodletracker moodle grades   # sincroniza só notas/prazos e imprime o resumo no terminal
 ```
 
+### Assistente (chat com IA)
+
+Abra com o botão **Assistente** na barra lateral ou com `Ctrl+J`. Em **Configurações → Assistente** você escolhe o provedor, cola a chave de API e testa a conexão.
+Provedores aceitos: Claude (Anthropic), ChatGPT (OpenAI), Gemini, DeepSeek, Kimi, Qwen, Grok, OpenRouter, Mistral, Groq, GLM, Ollama (local, sem chave) e qualquer endpoint compatível com OpenAI.
+
+- A **chave** fica em `data/secrets.json`, um arquivo local com permissão 600 que não vai para o banco nem para o git. A API nunca devolve a chave.
+  Também valem as variáveis de ambiente padrão de cada provedor, como `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` e `GEMINI_API_KEY`.
+- A cada pergunta, o assistente recebe o **painel acadêmico** (notas, médias e prazos) e os **trechos mais relevantes dos materiais**, e cita as fontes como [n].
+  Clicar numa citação abre o material. Sem embeddings, a busca é por palavras (full-text em português).
+- As conversas ficam salvas no banco. Use o histórico no topo do chat para voltar a uma conversa.
+- Configurações e chaves só podem ser alteradas a partir do próprio computador. Para permitir isso de outro computador da rede, use `MT_ALLOW_REMOTE_ADMIN=true`.
+
+As abas **Coleta** e **Acadêmico** ajustam o intervalo de coleta, a média de aprovação, o peso das atividades e outros valores. O que for salvo ali sobrepõe o `.env`.
+
 ### Embeddings (opcional)
 
 Sem configuração, o pipeline para no estágio **chunks**. Para gerar vetores com Ollama local:

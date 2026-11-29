@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from sqlalchemy import Engine
+from sqlalchemy.orm import Session, sessionmaker
 
 from moodletracker.academic.service import AcademicSync
 from moodletracker.brain.writer import SecondBrainWriter
@@ -25,6 +26,7 @@ from moodletracker.rag.embeddings import Embedder, build_embedder
 class Container:
     settings: Settings
     engine: Engine
+    sessions: sessionmaker[Session]
     repo: PipelineRepository
     academic: AcademicRepository
     writer: SecondBrainWriter
@@ -75,6 +77,7 @@ def build_container(settings: Settings) -> Container:
     return Container(
         settings=settings,
         engine=engine,
+        sessions=sessions,
         repo=PipelineRepository(sessions),
         academic=AcademicRepository(sessions),
         writer=SecondBrainWriter(settings.brain_dir),

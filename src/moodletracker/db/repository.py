@@ -5,6 +5,7 @@ Nenhuma regra de negócio de parsing vive aqui — apenas estado, deduplicação
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -449,6 +450,44 @@ class PipelineRepository:
                     distance=float(d),
                 )
                 for c, path, title, loc, course, d in s.execute(stmt).all()
+            ]
+
+    def text_search_chunks(self, query: str, k: int = 8, course_id: int | None = None) -> list[ChunkHit]:
+        """Busca por palavras (full-text em português, termos combinados com OU) — usada sem embeddings.
+
+        ``distance`` = 1 / (1 + rank): menor é melhor, como na busca vetorial.
+        """
+        words = sorted({w.lower() for w in re.findall(r"\w{3,}", query)})[:24]
+        if not words:
+            return []
+        tsquery = func.to_tsquery("portuguese", " | ".join(words))
+        doc = func.to_tsvector("portuguese", Chunk.heading_path + " " + Chunk.content)
+        rank = func.ts_rank_cd(doc, tsquery).label("rank")
+        stmt = (
+            select(Chunk, Document.path, Document.title, Document.locator, Course.name, rank)
+            .join(Document, Document.id == Chunk.document_id)
+            .join(Item, Item.id == Chunk.item_id)
+            .join(Course, Course.id == Item.course_id)
+            .where(doc.op("@@")(tsquery))
+            .order_by(rank.desc(), Chunk.id)
+            .limit(k)
+        )
+        if course_id is not None:
+            stmt = stmt.where(Item.course_id == course_id)
+        with self._sessions() as s:
+            return [
+                ChunkHit(
+                    chunk_id=c.id,
+                    item_id=c.item_id,
+                    course=course,
+                    document_path=path,
+                    document_title=title,
+                    locator=loc,
+                    heading_path=c.heading_path,
+                    content=c.content,
+                    distance=1 / (1 + float(r)),
+                )
+                for c, path, title, loc, course, r in s.execute(stmt).all()
             ]
 
     # ------------------------------------------------------------------ queries (API)

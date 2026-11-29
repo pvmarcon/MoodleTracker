@@ -67,6 +67,15 @@ class ScheduledWorker:
         log.info("worker.started", interval_s=self.interval_seconds)
         self._scheduler.start()  # bloqueia no modo BlockingScheduler
 
+    def reschedule(self, interval_seconds: int) -> None:
+        """Aplica um novo intervalo (alterado na UI) sem reiniciar o processo."""
+        if interval_seconds == self.interval_seconds:
+            return
+        self.interval_seconds = interval_seconds
+        if self._scheduler.running and self._scheduler.get_job(JOB_ID):
+            self._scheduler.reschedule_job(JOB_ID, trigger=IntervalTrigger(seconds=interval_seconds, timezone=UTC))
+            log.info("worker.rescheduled", interval_s=interval_seconds)
+
     def trigger(self, trigger: RunTrigger = RunTrigger.MANUAL) -> bool:
         if not self._scheduler.running:
             return False

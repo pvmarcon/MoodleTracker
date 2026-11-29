@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated
 
@@ -13,15 +12,15 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from moodletracker import __version__
-from moodletracker.academic.calc import official_standing
-from moodletracker.academic.calc import standing as compute_standing
-from moodletracker.academic.models import StandingStatus
-from moodletracker.academic.terms import term_of
+from moodletracker.agent.prefs import PreferencesService
+from moodletracker.agent.secrets import SecretStore
+from moodletracker.agent.service import AgentService
+from moodletracker.api.academic_view import academic_courses, build_overview
+from moodletracker.api.agent_routes import build_agent_router
 from moodletracker.api.schemas import (
     AcademicCourseDetail,
     AcademicCourseOut,
     AcademicOverview,
-    AcademicSummary,
     CourseOut,
     DocumentContent,
     HealthOut,
@@ -36,7 +35,7 @@ from moodletracker.api.schemas import (
 from moodletracker.brain.writer import read_markdown
 from moodletracker.config import Settings
 from moodletracker.container import Container, build_container
-from moodletracker.db.academic_repo import DeadlineRecord
+from moodletracker.db.agent_repo import SettingsRepository
 from moodletracker.db.records import EventRecord, ItemFilters
 from moodletracker.db.repository import PipelineRepository
 from moodletracker.db.schema import check_db
@@ -78,6 +77,7 @@ def create_app(
         try:
             c.ensure_schema()
             check_db(c.engine, settings.embedding_dim)
+            prefs.apply()  # preferências salvas na UI sobrepõem o .env
         except ConfigurationError as exc:
             log.error("api.db_not_ready", error=str(exc))  # a UI mostra o erro em /api/health
         trigger: ScheduledWorker | InlineTrigger
@@ -95,8 +95,14 @@ def create_app(
             if owns_container:
                 c.close()
 
+    prefs = PreferencesService(settings, SettingsRepository(c.sessions))
+    secrets = SecretStore(settings.secrets_file)
+    agent = AgentService(c, prefs, secrets)
+
     app = FastAPI(title="MoodleTracker", version=__version__, lifespan=lifespan)
     app.state.container = c
+    app.state.agent = agent
+    app.include_router(build_agent_router(agent, prefs, secrets))
 
     @app.exception_handler(NotFoundError)
     async def _not_found(_: Request, exc: NotFoundError) -> JSONResponse:
@@ -206,88 +212,15 @@ def create_app(
 
     # ------------------------------------------------------------------ painel acadêmico
 
-    def _academic_courses() -> tuple[list[AcademicCourseOut], list[DeadlineRecord]]:
-        grades = c.academic.grades()
-        official = c.academic.official_grades()
-        pending = c.academic.deadlines()
-        now = datetime.now(UTC)
-        names = {co.id: co.name for co, _ in c.repo.list_courses()}
-        course_ids = sorted(
-            set(grades) | set(official) | {d.course_id for d in pending if d.course_id}, key=lambda i: names.get(i, "")
-        )
-        out = []
-        for cid in course_ids:
-            rows = grades.get(cid, [])
-            mine = [d for d in pending if d.course_id == cid]
-            items = [r for r in rows if not r.is_total]
-            moodle = compute_standing(rows, passing=settings.passing_grade, scale=settings.grade_scale)
-            periods = [official.get(cid, {}).get(p) for p in range(1, settings.official_periods + 1)]
-            out.append(
-                AcademicCourseOut(
-                    course_id=cid,
-                    name=names.get(cid, f"Curso {cid}"),
-                    term=term_of(names.get(cid, "")),
-                    official=official_standing(
-                        periods,
-                        passing=settings.passing_grade,
-                        scale=settings.grade_scale,
-                        activities=moodle.partial_average,
-                        activities_weight=settings.activities_weight,
-                    ),
-                    standing=moodle,
-                    pending=len(mine),
-                    overdue=sum(1 for d in mine if d.due_at < now),
-                    next_due=min((d.due_at for d in mine if d.due_at >= now), default=None),
-                    graded_items=sum(1 for r in items if r.graded),
-                    total_items=len(items),
-                )
-            )
-        return out, pending
-
     @app.get("/api/academic", response_model=AcademicOverview)
     def academic_overview(
         term: Annotated[str | None, Query(description="ex.: 2026/2 · 'all' = todos")] = None,
     ) -> AcademicOverview:
-        all_courses, pending = _academic_courses()
-        terms = sorted({co.term for co in all_courses if co.term}, reverse=True)
-        current = terms[0] if terms else None
-        selected = None if term == "all" else (term or current)
-        courses = [co for co in all_courses if selected is None or co.term == selected]
-        visible = {co.course_id for co in courses}
-        pending = [d for d in pending if selected is None or d.course_id in visible]
-        now = datetime.now(UTC)
-        partials = [co.official.partial for co in courses if co.official.partial is not None]
-        risky = {StandingStatus.AT_RISK, StandingStatus.FAILED, StandingStatus.BELOW}
-        done = [
-            d
-            for d in c.academic.deadlines(include_completed=True)
-            if d.completed_at
-            and d.completed_at > now - timedelta(days=14)
-            and (selected is None or d.course_id in visible)
-        ]
-        return AcademicOverview(
-            passing_grade=settings.passing_grade,
-            grade_scale=settings.grade_scale,
-            official_periods=settings.official_periods,
-            activities_weight=settings.activities_weight,
-            terms=terms,
-            current_term=current,
-            term=selected,
-            summary=AcademicSummary(
-                pending=len(pending),
-                overdue=sum(1 for d in pending if d.due_at < now),
-                due_7d=sum(1 for d in pending if now <= d.due_at <= now + timedelta(days=7)),
-                at_risk=sum(1 for co in courses if co.official.status in risky),
-                average=round(sum(partials) / len(partials), 2) if partials else None,
-            ),
-            courses=courses,
-            deadlines=pending,
-            recently_done=sorted(done, key=lambda d: d.completed_at or now, reverse=True)[:20],
-        )
+        return build_overview(c, term)
 
     @app.get("/api/academic/courses/{course_id}", response_model=AcademicCourseDetail)
     def academic_course(course_id: int) -> AcademicCourseDetail:
-        courses, _ = _academic_courses()
+        courses, _ = academic_courses(c)
         course = next((co for co in courses if co.course_id == course_id), None)
         if course is None:
             raise NotFoundError(f"Sem dados acadêmicos para a disciplina {course_id}")
@@ -311,7 +244,7 @@ def create_app(
         name = next((co.name for co, _ in c.repo.list_courses() if co.id == course_id), str(course_id))
         msg = f"{label} lançada: {name} = {body.value:g}" if body.value is not None else f"{label} removida: {name}"
         c.repo.log_event("official_grade", msg, data={"course": name, "period": body.period, "value": body.value})
-        return next(co for co in _academic_courses()[0] if co.course_id == course_id)
+        return next(co for co in academic_courses(c)[0] if co.course_id == course_id)
 
     @app.post("/api/pipeline/run", response_model=TriggerOut, status_code=202)
     def run_pipeline(trigger: Trigger) -> TriggerOut:

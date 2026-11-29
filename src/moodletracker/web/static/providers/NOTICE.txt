@@ -1,0 +1,2 @@
+Ícones dos provedores: pacote @lobehub/icons-static-svg 1.106.0 (licença MIT).
+As marcas pertencem aos respectivos donos e são usadas só para identificar cada provedor.

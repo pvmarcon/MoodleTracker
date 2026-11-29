@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
   <script>
-    try { const t = localStorage.getItem("mt-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+    try { const t = localStorage.getItem("mt-theme"); document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); } catch (e) {}
   </script>
 </head>
 <body>
@@ -22,6 +22,9 @@
         <a href="#/academic" data-view="academic"><span data-icon="cap"></span>Acadêmico<em id="nav-pending"></em></a>
         <a href="#/items" data-view="items"><span data-icon="file"></span>Materiais</a>
         <a href="#/runs" data-view="runs"><span data-icon="activity"></span>Execuções</a>
+        <div class="nav-sep"></div>
+        <button type="button" class="nav-agent" id="agent-toggle" title="Assistente (Ctrl+J)"><span data-icon="sparkle"></span>Assistente<kbd>⌘J</kbd></button>
+        <a href="#/settings" data-view="settings"><span data-icon="gear"></span>Configurações</a>
       </nav>
       <div class="side-section">
         <div class="side-title">Disciplinas <span id="side-term"></span></div>
@@ -48,7 +51,31 @@
     </section>
   </aside>
 
+  <aside id="chat" class="chat" aria-label="Assistente" aria-hidden="true">
+    <div class="chat-head">
+      <div class="ttl" id="chat-title">Assistente</div>
+      <button class="model-chip" id="chat-model" type="button" title="Trocar modelo em Configurações"></button>
+      <span class="grow"></span>
+      <button class="btn btn-ghost icon-btn" id="chat-history-btn" type="button" title="Conversas anteriores" aria-label="Conversas anteriores"><span data-icon="history"></span></button>
+      <button class="btn btn-ghost icon-btn" id="chat-new" type="button" title="Nova conversa" aria-label="Nova conversa"><span data-icon="edit"></span></button>
+      <button class="btn btn-ghost icon-btn" id="chat-close" type="button" title="Fechar (Esc)" aria-label="Fechar"><span data-icon="x"></span></button>
+    </div>
+    <div class="chat-history" id="chat-history"></div>
+    <div class="chat-body" id="chat-body"></div>
+    <form class="composer" id="chat-form">
+      <div class="box">
+        <textarea id="chat-input" rows="1" placeholder="Pergunte sobre suas disciplinas…" aria-label="Mensagem"></textarea>
+        <div class="row">
+          <select id="chat-scope" class="select scope" aria-label="Disciplina"><option value="">Todas as disciplinas</option></select>
+          <button class="send" id="chat-send" type="submit" title="Enviar (Enter)" aria-label="Enviar" disabled><span data-icon="arrow-up"></span></button>
+        </div>
+      </div>
+      <div class="hint">Enter envia · Shift+Enter quebra linha · respostas citam os materiais [n]</div>
+    </form>
+  </aside>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/static/agent.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>
