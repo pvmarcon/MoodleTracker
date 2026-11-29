@@ -198,9 +198,24 @@ HTML/CSS/JS sem etapa de build, servido em `/`, com visual inspirado no Autobrr:
 
 O Markdown é renderizado com escape prévio de todo o conteúdo (sem XSS).
 
-## 11. Conector Moodle (fase 2) 🧩
+## 11. Conector Moodle ✅ (Web Services) · 🧩 (Playwright)
 
-`MoodleCollector` implementará `Collector` usando um `MoodleClient`:
+Implementado em `collectors/moodle/client.py` (`MoodleWSClient`) e `collectors/moodle/collector.py` (`MoodleCollector`):
+
+- **Login**: `POST /login/token.php` com `service=moodle_mobile_app`; credenciais só no corpo do POST.
+  O token fica em cache (`token.json`, 0600) e é renovado uma vez se o servidor responder `invalidtoken`.
+  Os `errorcode`s do Moodle (`invalidlogin`, `enablewsdescription`, `servicenotavailable`…) viram mensagens claras.
+- **Coleta**: `core_webservice_get_site_info` → `core_enrol_get_users_courses` → `core_course_get_contents`.
+  Seção vira `module` (aula/semana). `resource`/`folder` vira um arquivo cada. `page` vira o seu HTML.
+  Atividades com descrição/datas (`assign`, `quiz`, `forum`…) viram um HTML sintetizado com prazos (`metadata.due_at`).
+  Módulos ocultos e formatos não suportados são ignorados.
+- **Download**: via `/webservice/pluginfile.php?token=…` (URLs `pluginfile.php` são normalizadas). A gravação é atômica, e um cache por
+  `timemodified`/tamanho evita baixar de novo. `source_id = moodle/<curso>/<módulo>/<arquivo>`.
+- **Robustez**: retry com backoff (429/5xx), pausa configurável entre requisições, falha por disciplina/recurso isolada,
+  e tokens/senhas removidos de toda URL logada (`redact`).
+- **CLI**: `moodletracker moodle check [--contents]`.
+
+Desenho original e fallback planejado:
 
 - **Web Services REST** (preferido): `core_webservice_get_site_info`, `core_enrol_get_users_courses`, `core_course_get_contents` (seções = aulas; módulos = recursos), `mod_assign_get_assignments` (prazos) e download via `pluginfile.php?token=`.
 - **Playwright** (fallback): login com sessão persistida (`storage_state`), raspagem de `course/view.php` e downloads.
@@ -224,6 +239,6 @@ Ver `integrations/discord/README.md`. A saída será um `DiscordNotifier` regist
 | Fase | Entrega |
 |---|---|
 | **1 (esta)** ✅ | base do projeto, schema, coletor local, parsers, Second Brain, chunks e embeddings opcionais, scheduler, API, UI e testes |
-| 2 | conector Moodle (WS + fallback Playwright), Alembic, Dockerfile da app, OCR opcional, prazos de atividades |
+| 2 | conector Moodle WS ✅ · fallback Playwright, Alembic, Dockerfile da app, OCR opcional, painel de prazos na UI |
 | 3 | retriever híbrido, agente de rascunho com citações verificadas, estágio `drafted`, tela "Perguntar" na UI |
 | 4 | bot do Discord (notificações + comandos), métricas Prometheus, commit automático do Second Brain |

@@ -28,6 +28,26 @@ moodletracker serve                          # UI + API em http://127.0.0.1:8000
 
 Coloque seus arquivos em `data/inbox/<Disciplina>/<Aula ou Módulo>/arquivo.(pdf|pptx|html)`. O resultado aparece em `data/brain/` e na UI.
 
+### Coletando direto do Moodle
+
+O conector usa os **Web Services do Moodle com o token do app móvel**, o mesmo login do app "Moodle" do celular:
+
+```bash
+# .env (nunca commite este arquivo)
+MT_COLLECTOR_ADAPTER=moodle
+MT_MOODLE_BASE_URL=https://moodle.suainstituicao.edu.br
+MT_MOODLE_USERNAME=seu_usuario
+MT_MOODLE_PASSWORD=sua_senha
+```
+
+```bash
+moodletracker moodle check --contents   # testa o login e lista disciplinas/materiais, sem baixar nada
+moodletracker run                       # baixa, gera os .md e indexa
+```
+
+Ele cobre arquivos de *Recurso* e *Pasta*, *Páginas* e atividades (tarefas, questionários, fóruns com descrição), que viram um `.md` com descrição e prazos. Os prazos ficam em `items.metadata.due_at`.
+Cada seção do curso vira um módulo/aula. A senha só é usada para obter o token, que fica em `data/cache/moodle/token.json` (permissão 600) e é renovado automaticamente.
+
 ### Embeddings (opcional)
 
 Sem configuração, o pipeline para no estágio **chunks**. Para gerar vetores com Ollama local:

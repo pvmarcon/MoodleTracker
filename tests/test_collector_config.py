@@ -7,8 +7,9 @@ from pydantic import ValidationError
 
 from moodletracker.collectors import build_collector, sha256_file
 from moodletracker.collectors.local_folder import LocalFolderCollector
+from moodletracker.collectors.moodle.collector import MoodleCollector
 from moodletracker.config import CollectorAdapter, Settings
-from moodletracker.errors import CollectorError, ConfigurationError
+from moodletracker.errors import CollectorError
 
 
 def test_local_folder_maps_course_and_module(inbox: Path) -> None:
@@ -50,9 +51,13 @@ def test_settings_validation(make_settings) -> None:  # type: ignore[no-untyped-
         make_settings(log_level="verbose")
 
 
-def test_moodle_adapter_not_available_yet(make_settings) -> None:  # type: ignore[no-untyped-def]
+def test_build_collector_moodle(make_settings, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     s: Settings = make_settings(
-        collector_adapter=CollectorAdapter.MOODLE, moodle_base_url="https://m", moodle_token="t"
+        collector_adapter=CollectorAdapter.MOODLE,
+        moodle_base_url="https://m",
+        moodle_username="u",
+        moodle_password="p",
+        moodle_cache_dir=tmp_path / "c",
     )
-    with pytest.raises(ConfigurationError, match="Moodle"):
-        build_collector(s)
+    collector = build_collector(s)
+    assert isinstance(collector, MoodleCollector) and collector.name == "moodle"

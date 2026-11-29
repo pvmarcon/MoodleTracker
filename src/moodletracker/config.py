@@ -61,9 +61,20 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr = SecretStr("")
     llm_model: str = "llama3.1"
 
-    # --- Moodle (conector futuro) ----------------------------------------------
+    # --- Moodle (Web Services / token do app móvel) ----------------------------
     moodle_base_url: str | None = None
-    moodle_token: SecretStr | None = None
+    moodle_username: str | None = None
+    moodle_password: SecretStr | None = None
+    moodle_token: SecretStr | None = Field(
+        default=None, description="Opcional: token já emitido (dispensa usuário/senha)"
+    )
+    moodle_service: str = "moodle_mobile_app"
+    moodle_cache_dir: Path = Path("data/cache/moodle")
+    moodle_course_ids: tuple[int, ...] = Field(default=(), description="Vazio = todas as disciplinas matriculadas")
+    moodle_timeout_s: float = Field(default=60, gt=0)
+    moodle_request_delay_ms: int = Field(
+        default=150, ge=0, description="Pausa entre requisições (gentileza com o servidor)"
+    )
 
     # --- Agendamento -----------------------------------------------------------
     scheduler_enabled: bool = True
@@ -84,6 +95,18 @@ class Settings(BaseSettings):
             return tuple(f".{e.strip().lstrip('.').lower()}" for e in v.split(",") if e.strip())
         return v
 
+    @field_validator("moodle_course_ids", mode="before")
+    @classmethod
+    def _split_ids(cls, v: object) -> object:
+        if isinstance(v, str):
+            return tuple(int(x) for x in v.replace(";", ",").split(",") if x.strip())
+        return v
+
+    @field_validator("moodle_base_url")
+    @classmethod
+    def _strip_url(cls, v: str | None) -> str | None:
+        return v.rstrip("/") if v else v
+
     @field_validator("log_level")
     @classmethod
     def _upper_level(cls, v: str) -> str:
@@ -96,8 +119,13 @@ class Settings(BaseSettings):
     def _check_consistency(self) -> Settings:
         if self.chunk_overlap >= self.chunk_size:
             raise ValueError("chunk_overlap deve ser menor que chunk_size")
-        if self.collector_adapter is CollectorAdapter.MOODLE and not (self.moodle_base_url and self.moodle_token):
-            raise ValueError("collector_adapter=moodle exige MT_MOODLE_BASE_URL e MT_MOODLE_TOKEN")
+        if self.collector_adapter is CollectorAdapter.MOODLE:
+            if not self.moodle_base_url:
+                raise ValueError("collector_adapter=moodle exige MT_MOODLE_BASE_URL")
+            if not self.moodle_token and not (self.moodle_username and self.moodle_password):
+                raise ValueError(
+                    "collector_adapter=moodle exige MT_MOODLE_TOKEN ou MT_MOODLE_USERNAME + MT_MOODLE_PASSWORD"
+                )
         return self
 
     @property

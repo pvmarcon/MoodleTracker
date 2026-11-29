@@ -17,6 +17,8 @@ app = typer.Typer(
 )
 db_app = typer.Typer(no_args_is_help=True, help="Banco de dados.")
 app.add_typer(db_app, name="db")
+moodle_app = typer.Typer(no_args_is_help=True, help="Conector Moodle (Web Services).")
+app.add_typer(moodle_app, name="moodle")
 log = get_logger("moodletracker.cli")
 
 
@@ -83,6 +85,49 @@ def db_schema(
         typer.echo(f"Escrito em {out}")
     else:
         sys.stdout.write(sql)
+
+
+@moodle_app.command("check")
+def moodle_check(
+    contents: Annotated[
+        bool, typer.Option("--contents", help="Também lista quantos materiais há por disciplina")
+    ] = False,
+) -> None:
+    """Testa o login no Moodle e lista suas disciplinas (não baixa nada)."""
+    from collections import Counter
+
+    from moodletracker.collectors.moodle.client import MoodleWSClient
+
+    s = _settings()
+    if not s.moodle_base_url:
+        _fail(ConfigurationError("Defina MT_MOODLE_BASE_URL (e MT_MOODLE_USERNAME/MT_MOODLE_PASSWORD) no .env"))
+        return
+    client = MoodleWSClient(
+        base_url=s.moodle_base_url,
+        username=s.moodle_username,
+        password=s.moodle_password.get_secret_value() if s.moodle_password else None,
+        token=s.moodle_token.get_secret_value() if s.moodle_token else None,
+        service=s.moodle_service,
+        cache_dir=s.moodle_cache_dir,
+        timeout_s=s.moodle_timeout_s,
+        request_delay_ms=s.moodle_request_delay_ms,
+    )
+    try:
+        site = client.site_info()
+        typer.secho(f"✓ Conectado a {site.sitename} como {site.fullname} ({site.username})", fg=typer.colors.GREEN)
+        courses = client.list_courses()
+        typer.echo(f"{len(courses)} disciplina(s):")
+        for course in courses:
+            mark = "" if not s.moodle_course_ids or course.id in s.moodle_course_ids else "  (fora do filtro)"
+            line = f"  [{course.id}] {course.fullname}{mark}"
+            if contents:
+                kinds = Counter(r.module_type for r in client.iter_resources(course))
+                line += "  — " + (", ".join(f"{k}: {v}" for k, v in sorted(kinds.items())) or "sem materiais")
+            typer.echo(line)
+    except MoodleTrackerError as exc:
+        _fail(exc)
+    finally:
+        client.close()
 
 
 @app.command()

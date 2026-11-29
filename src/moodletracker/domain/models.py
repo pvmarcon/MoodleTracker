@@ -85,6 +85,7 @@ class RawItem(BaseModel):
     size_bytes: int = Field(ge=0)
     collected_at: datetime
     modified_at: datetime | None = None
+    metadata: dict[str, str] = Field(default_factory=dict, description="Dados da origem (ex.: prazo da atividade)")
 
 
 # --------------------------------------------------------------------------- parsing

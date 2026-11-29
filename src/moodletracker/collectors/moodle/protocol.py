@@ -1,15 +1,15 @@
-"""Contratos do conector Moodle (implementação na próxima fase).
+"""Contratos do conector Moodle.
 
-Duas estratégias previstas, intercambiáveis atrás de ``MoodleClient``:
+Estratégia implementada: **Web Services REST com o token do app móvel** (``service=moodle_mobile_app``),
+o mesmo mecanismo do app oficial. Funções usadas:
 
-1. **Web Services REST** (preferida): ``/webservice/rest/server.php`` com token do usuário.
-   Funções: ``core_enrol_get_users_courses``, ``core_course_get_contents``,
-   ``mod_assign_get_assignments`` e download via ``/webservice/pluginfile.php?token=…``.
-2. **Playwright** (fallback quando a instituição desabilita web services): login com sessão
-   persistida e raspagem das páginas de curso.
+* ``core_webservice_get_site_info``  — usuário/site (valida o token)
+* ``core_enrol_get_users_courses``   — disciplinas matriculadas
+* ``core_course_get_contents``       — seções (aulas/semanas) → módulos → arquivos, descrições e datas
+* download via ``/webservice/pluginfile.php?token=…``
 
-O ``MoodleCollector`` futuro converte ``MoodleResource`` → ``RawItem`` (baixando para um cache local)
-e implementa ``moodletracker.collectors.base.Collector`` — o restante do pipeline não muda.
+Um ``MoodleClient`` alternativo baseado em Playwright (login no navegador) pode implementar o mesmo
+protocolo se a instituição desabilitar o app móvel — o ``MoodleCollector`` não muda.
 """
 
 from __future__ import annotations
@@ -19,7 +19,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+class MoodleSite(BaseModel):
+    sitename: str
+    username: str
+    fullname: str
+    userid: int
+    release: str | None = None
 
 
 class MoodleCourse(BaseModel):
@@ -29,22 +37,29 @@ class MoodleCourse(BaseModel):
 
 
 class MoodleResource(BaseModel):
-    """Arquivo, página ou atividade dentro de uma seção (aula/tópico) do curso."""
+    """Uma unidade coletável: um arquivo de um módulo, ou o HTML sintetizado de uma atividade/página."""
 
     course_id: int
+    course_name: str
     section_name: str
     module_id: int
-    module_type: str  # resource | page | url | assign | folder | quiz …
-    name: str
-    file_url: str | None
-    mimetype: str | None
-    time_modified: datetime | None
-    due_at: datetime | None = None  # atividades com prazo (assign/quiz)
+    module_type: str  # resource | folder | page | assign | label | quiz | forum …
+    module_name: str
+    filename: str
+    file_url: str | None = Field(default=None, description="URL do arquivo (sem token); None = conteúdo sintetizado")
+    html: str | None = Field(default=None, description="Conteúdo HTML sintetizado (descrição + datas)")
+    mimetype: str | None = None
+    filesize: int | None = None
+    time_modified: datetime | None = None
+    due_at: datetime | None = None
+    view_url: str | None = None
 
 
 class MoodleClient(Protocol):
+    def site_info(self) -> MoodleSite: ...
+
     def list_courses(self) -> list[MoodleCourse]: ...
 
     def iter_resources(self, course: MoodleCourse) -> Iterator[MoodleResource]: ...
 
-    def download(self, resource: MoodleResource, dest_dir: Path) -> Path: ...
+    def download(self, resource: MoodleResource, dest: Path) -> Path: ...

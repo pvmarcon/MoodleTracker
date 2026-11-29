@@ -54,7 +54,25 @@ def build_collector(settings: Settings) -> Collector:
                 max_bytes=settings.max_file_bytes,
             )
         case CollectorAdapter.MOODLE:
-            raise ConfigurationError(
-                "O conector Moodle ainda não foi implementado nesta fase. "
-                "Veja collectors/moodle/protocol.py e use MT_COLLECTOR_ADAPTER=local_folder."
+            from moodletracker.collectors.moodle.client import MoodleWSClient
+            from moodletracker.collectors.moodle.collector import MoodleCollector
+
+            if not settings.moodle_base_url:
+                raise ConfigurationError("MT_MOODLE_BASE_URL não configurado")
+            client = MoodleWSClient(
+                base_url=settings.moodle_base_url,
+                username=settings.moodle_username,
+                password=settings.moodle_password.get_secret_value() if settings.moodle_password else None,
+                token=settings.moodle_token.get_secret_value() if settings.moodle_token else None,
+                service=settings.moodle_service,
+                cache_dir=settings.moodle_cache_dir,
+                timeout_s=settings.moodle_timeout_s,
+                request_delay_ms=settings.moodle_request_delay_ms,
+            )
+            return MoodleCollector(
+                client,
+                cache_dir=settings.moodle_cache_dir,
+                extensions=settings.supported_extensions,
+                max_bytes=settings.max_file_bytes,
+                course_ids=settings.moodle_course_ids,
             )

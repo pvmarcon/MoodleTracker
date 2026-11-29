@@ -155,6 +155,7 @@ class PipelineRepository:
                 "local_path": str(raw.local_path),
                 "size_bytes": raw.size_bytes,
                 "modified_at": raw.modified_at,
+                "extra": dict(raw.metadata),
             }
 
             if item is not None and item.content_hash == raw.content_hash:

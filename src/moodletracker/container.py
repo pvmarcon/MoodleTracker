@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import Engine
 
 from moodletracker.brain.writer import SecondBrainWriter
-from moodletracker.collectors.base import build_collector
+from moodletracker.collectors.base import Collector, build_collector
 from moodletracker.config import Settings
 from moodletracker.db.engine import make_engine, make_session_factory
 from moodletracker.db.repository import PipelineRepository
@@ -25,12 +25,12 @@ class Container:
     writer: SecondBrainWriter
     embedder: Embedder | None
 
-    def pipeline(self) -> PipelineService:
-        """Novo serviço por execução: o collector reflete a configuração atual."""
+    def pipeline(self, collector: Collector | None = None) -> PipelineService:
+        """Novo serviço por execução: o collector reflete a configuração atual (ou o injetado)."""
         return PipelineService(
             settings=self.settings,
             repo=self.repo,
-            collector=build_collector(self.settings),
+            collector=collector or build_collector(self.settings),
             parsers=default_registry(),
             writer=self.writer,
             embedder=self.embedder,
